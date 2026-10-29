@@ -33,6 +33,10 @@ var RollViewer = (function () {
     var _shipCredits = null;   // models/ships/credits.json — 출처가 적힌 GLB 만 쓴다(없으면 코드 모형)
     var _modelCredit = null;   // 지금 띄운 GLB 의 출처(코드 모형이면 null)
     var composer = null;
+    var _bloomPass = null;
+    var _waterRT = null;          // 수면 반사 렌더타깃 — 품질 단계 2 에서 해상도 ½
+    // 자동 품질 단계(QualityTiers) — 세션 동안 올라가기만 하므로 배를 바꿔도 유지
+    var _qTier = 0, _qSamples = [], _qStart = 0, _qChecks = 0;
     var mainDirLight = null;
     var _fillLight = null;        // module-scoped so the sky-mood switcher can retune them
     var _ambLight = null;
@@ -489,6 +493,8 @@ var RollViewer = (function () {
 
         buildContactShadow();
         buildSpray();
+        _qSamples = []; _qStart = 0; _qChecks = 0;
+        _applyQualityTier(_qTier);
         startAnimation();
         _initHistories();
         _conditionsChanged();
@@ -603,7 +609,7 @@ var RollViewer = (function () {
         var bloomStrength = wxMod2.bloomStrength;
         // 레퍼런스 예제엔 블룸이 없음 — 과한 번짐의 주범이라 확 낮춘다.
         // threshold를 높여 가장 밝은 것(태양)만 살짝 번지게.
-        var bloomPass = new THREE.UnrealBloomPass(
+        var bloomPass = _bloomPass = new THREE.UnrealBloomPass(
             new THREE.Vector2(w, h),
             bloomStrength * 0.35,   // strength — 대폭 완화
             0.45,   // radius
@@ -2077,6 +2083,11 @@ var RollViewer = (function () {
 
         var tod = getActiveTod();
         var pal = SKY_PALETTES[tod];
+        // ponytail: Water 가 반사 렌더타깃을 클로저에 숨겨서, 만드는 순간만 생성자를 감싸 붙잡는다(품질 단계 2 의 setSize 용).
+        // three 를 올리면 Water 가 renderTarget 을 내놓는지 먼저 확인.
+        var _RT = THREE.WebGLRenderTarget;
+        THREE.WebGLRenderTarget = function (w, h, o) { _waterRT = new _RT(w, h, o); return _waterRT; };
+        try {
         waterMesh = new THREE.Water(waterGeometry, {
             // 512 — reference resolution; sharper sky reflection / sun glint than 256.
             textureWidth: 512,
@@ -2091,6 +2102,7 @@ var RollViewer = (function () {
             distortionScale: Math.max((weather.waveHeight || 0) * 1.5, 2.2),
             fog: scene.fog !== undefined
         });
+        } finally { THREE.WebGLRenderTarget = _RT; }
 
         waterMesh.rotation.x = -Math.PI / 2;
         waterMesh.position.y = 0;
@@ -2185,7 +2197,7 @@ var RollViewer = (function () {
         var ampSum = 0;
         for (var j = 0; j < _waves.length && j < max; j++) ampSum += _waves[j].A;
         if (u.uAmpSum) u.uAmpSum.value = ampSum;
-        if (u.uFoam) u.uFoam.value = _foamAmount();
+        if (u.uFoam) u.uFoam.value = _qTier >= 4 ? 0 : _foamAmount();   // 품질 단계 4 — 물마루 끔
     }
 
     // 물마루 양 — 실제 파고(m)와 실제 파장(m, 심해 분산) 기준이라 축척과 무관
@@ -2356,6 +2368,30 @@ var RollViewer = (function () {
         setCompareMode(_compare);
     }
 
+    // ── 자동 품질 단계 — 처음 3초 FPS 중앙값이 30 미만이면 무거운 것부터 끈다(오르면 3초 더 재서 최대 4번) ──
+    function _applyQualityTier(tier) {
+        if (_bloomPass) _bloomPass.enabled = tier < 1;
+        if (_waterRT && tier >= 2 && _waterRT.width > 256) _waterRT.setSize(256, 256);
+        if (mainDirLight) mainDirLight.castShadow = tier < 3;
+        if (tier >= 4) _applyWavesToWater();
+    }
+
+    // 표본은 시간 가중 — 프레임이 1/60초를 몇 번 덮었는지만큼(최대 1초분) 넣는다. 느린 기계도 3초 안에 표본이 차고,
+    // 중앙값이 '시간의 절반 이상을 어떤 속도로 보냈나'가 된다. 첫 0.5초(셰이더 컴파일)·숨은 탭·5초 넘는 멈춤은 뺀다.
+    function _qualitySample(frameS, elapsed) {
+        if (_qChecks >= 4 || !window.QualityTiers || !(frameS > 0) || frameS > 5 || elapsed < 0.5 || document.hidden) return;
+        if (!_qStart) _qStart = elapsed;
+        for (var k = Math.min(60, Math.max(1, Math.round(frameS * 60))); k > 0; k--) _qSamples.push(1 / frameS);
+        if (elapsed - _qStart < 3 || _qSamples.length < 30) return;
+        var next = QualityTiers.decide(_qSamples, _qTier);
+        _qSamples = [];
+        _qStart = 0;
+        if (next === _qTier) { _qChecks = 4; return; }   // 충분히 빠르다 — 이번 화면은 측정 끝
+        _qTier = next;
+        _qChecks++;
+        _applyQualityTier(_qTier);
+    }
+
     // ── buildShip(type) — 코드 모형을 바로 띄우고, 출처가 있는 GLB 가 있으면 받아서 바꾼다 ──
     function buildShip(type) {
         var THREE = window.THREE;
@@ -2493,7 +2529,6 @@ var RollViewer = (function () {
         }
     }
 
-    // ── Tanker: 낮고 긴 선체, 파이프라인, 매니폴드, 탱크돔, 캣워크 ──
     var lastFrameTime = 0;
     function startAnimation() {
         clockStart = performance.now();
@@ -2508,9 +2543,11 @@ var RollViewer = (function () {
             animFrameId = requestAnimationFrame(loop);
 
             var now = performance.now();
-            var dt = Math.min((now - lastFrameTime) / 1000, 0.1); // cap at 100ms
+            var frameS = (now - lastFrameTime) / 1000;
+            var dt = Math.min(frameS, 0.1); // cap at 100ms
             lastFrameTime = now;
             var elapsed = (now - clockStart) / 1000;
+            _qualitySample(frameS, elapsed);
 
             animateCamera(elapsed);
             updateCameraPresetAnim(elapsed);
@@ -3472,6 +3509,8 @@ var RollViewer = (function () {
     // ── dispose() ──
     function dispose() {
         if (_onKeyDown) { document.removeEventListener('keydown', _onKeyDown); _onKeyDown = null; }
+        _qChecks = 4; _qSamples = []; _qStart = 0;   // 품질 측정 중단(단계는 유지)
+        _bloomPass = null; _waterRT = null;
         _riskWin = null;
         _drawerOpen = false;
         traceCollapsed = true;
@@ -3702,6 +3741,7 @@ var RollViewer = (function () {
         isCapsizing: function () { return !!_capsize; },
         getCurrentMmsi: function () { return currentMmsi; },
         setCameraView: setCameraView,
+        qualityTier: function () { return QualityTiers.TIERS[_qTier]; },   // 지금 품질 단계 — 사용자 PC 성능 진단용
         isActive: isActive
     };
 
