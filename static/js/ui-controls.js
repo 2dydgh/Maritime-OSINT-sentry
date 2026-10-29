@@ -502,10 +502,11 @@ async function loadHistoryWindow(centerDate, opts) {
                 ',
                     position: positionProperty,
                     billboard: {
-                        image: getShipArrowIcon(SHIP_COLORS[type] || SHIP_COLORS['other']),
-                        width: SHIP_ARROW_W,
-                        height: SHIP_ARROW_H,
-                        scaleByDistance: new Cesium.NearFarScalar(5e5, 1.9, 1.5e7, 0.9),
+                        // 이력 샘플엔 SOG 가 없어 항상 화살표(항해)로 그린다
+                        image: ShipMarkerStyle.iconDataUrl(SHIP_COLORS[type] || SHIP_COLORS['other'], true),
+                        width: ShipMarkerStyle.ICON.arrow.w,
+                        height: ShipMarkerStyle.ICON.arrow.h,
+                        scaleByDistance: _shipMarkerScale,
                         disableDepthTestDistance: Number.POSITIVE_INFINITY,
                         rotation: new Cesium.CallbackProperty(function() {
                             var heading = headingProperty.getValue(viewer.clock.currentTime);

@@ -3324,32 +3324,31 @@ body {
 }
 
 .color-cargo {
-    background-color: #10b981;
+    background-color: #7cc49c;
 }
 
 .color-tanker {
-    background-color: #f97316;
+    background-color: #b496e6;
 }
 
 .color-passenger {
-    background-color: #0ea5e9;
-    /* Sky blue */
+    background-color: #6fb7ef;
 }
 
 .color-fishing {
-    background-color: #eab308;
+    background-color: #5ccfc6;
 }
 
 .color-military {
-    background-color: #002878;
+    background-color: #c3cde0;
 }
 
 .color-tug {
-    background-color: #6989E0;
+    background-color: #9ca8ff;
 }
 
 .color-other {
-    background-color: #6b7280;
+    background-color: #7d8796;
 }
 
 /* Legend swatches — category colors moved out of inline styles (values match the
@@ -3358,16 +3357,16 @@ body {
 .color-wave          { background-color: #06b6d4; }
 .color-wind          { background-color: #22d3ee; }
 .color-sat           { background-color: #2f6fed; }
-.color-sat-sar       { background-color: #f97316; }
+.color-sat-sar       { background-color: #67e8f9; }
 .color-sat-optical   { background-color: #94a3b8; }
-.color-sat-sigint    { background-color: #eab308; }
-.color-sat-recon     { background-color: #fde047; }
-.color-sat-nav       { background-color: #10b981; }
-.color-sat-ew        { background-color: #2f6fed; }
-.color-sat-station   { background-color: #002878; }
+.color-sat-sigint    { background-color: #93c5fd; }
+.color-sat-recon     { background-color: #c4b5fd; }
+.color-sat-nav       { background-color: #86efac; }
+.color-sat-ew        { background-color: #818cf8; }
+.color-sat-station   { background-color: #e2e8f0; }
 .color-ac-civilian   { background-color: #8b5cf6; }
-.color-ac-military   { background-color: #ef4444; }
-.color-ac-helicopter { background-color: #f59e0b; }
+.color-ac-military   { background-color: #e2e8f0; }
+.color-ac-helicopter { background-color: #67e8f9; }
 .color-ac-other      { background-color: #9ca3af; }
 .color-sigint-ais    { background-color: #eab308; }
 .color-sigint-rf     { background-color: #f97316; }

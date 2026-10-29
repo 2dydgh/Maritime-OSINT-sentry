@@ -659,11 +659,11 @@ if (typeof L !== 'undefined' && !L.ShipArrow) {
 // Factory used by both the full rebuild (syncShipsToLeaflet) and the live
 // incremental update path (websocket.js) so the marker style stays in one place.
 function makeShipArrowMarker(ship, color) {
-    var hasHeading = ship.heading != null && !isNaN(ship.heading);
+    // 항해 중이면 화살표, 정지면 원 (L.ShipArrow 는 headingKnown=false 일 때 원을 그린다)
     return new L.ShipArrow([ship.lat, ship.lng], {
         radius: 6,
-        heading: hasHeading ? ship.heading : 0,
-        headingKnown: hasHeading,
+        heading: ShipMarkerStyle.headingDeg(ship),
+        headingKnown: ShipMarkerStyle.isMoving(ship),
         fillColor: color,
         fillOpacity: 0.9,
         color: 'rgba(8,12,20,0.65)',  // dark outline (테두리) reads on satellite
