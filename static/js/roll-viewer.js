@@ -49,7 +49,7 @@ var RollViewer = (function () {
     var simWaveTime = 0;           // accumulated simulated wave time (separate from elapsed)
     var rollHistory = [];
     var pitchHistory = [];
-    // 횡요 트레이스 리본 — 실측(실선) vs 예측(점선) 시간축 비교 + 오차 밴드
+    // 횡요 트레이스 리본 — 물리 모델(실선) vs 예측(점선) 시간축 비교 + 오차 밴드
     var traceCanvas = null, traceCtx = null;
     var traceBuf = [];             // {t, r, p} 샘플 — 최근 TRACE_WINDOW초
     var traceAccum = 0;            // 샘플링 어큐뮬레이터(초)
@@ -1711,8 +1711,8 @@ var RollViewer = (function () {
             '</div>' +
             '<div class="rv-tb-actions">' +
                 '<div class="rv-viewseg" role="group" aria-label="3D 보기 방식">' +
-                    '<button class="rv-viewseg-btn active" id="rv-view-overlay" title="실측·예측을 겹쳐서 비교"><i class="fa-solid fa-clone"></i><span>겹쳐보기</span></button>' +
-                    '<button class="rv-viewseg-btn" id="rv-view-split" title="실측·예측을 좌우로 나눠보기"><i class="fa-solid fa-table-columns"></i><span>나눠보기</span></button>' +
+                    '<button class="rv-viewseg-btn active" id="rv-view-overlay" title="물리 모델·AI 예측을 겹쳐서 비교"><i class="fa-solid fa-clone"></i><span>겹쳐보기</span></button>' +
+                    '<button class="rv-viewseg-btn" id="rv-view-split" title="물리 모델·AI 예측을 좌우로 나눠보기"><i class="fa-solid fa-table-columns"></i><span>나눠보기</span></button>' +
                 '</div>' +
                 '<button class="rv-tb-btn" id="rv-tb-sim" title="시뮬레이션 제어"><i class="fa-solid fa-sliders"></i><span>시뮬레이션</span></button>' +
                 '<button class="rv-tb-btn" id="rv-tb-detail" title="상세 정보"><i class="fa-solid fa-circle-info"></i><span>상세</span></button>' +
@@ -1744,15 +1744,15 @@ var RollViewer = (function () {
         });
         canvasWrap.appendChild(camGroup);
 
-        // 실측/예측 화면 라벨 — 겹쳐보기=중앙 범례, 나눠보기=좌/우 분할 위에 표시
+        // 물리 모델/AI 예측 화면 라벨 — 겹쳐보기=중앙 범례, 나눠보기=좌/우 분할 위에 표시
         canvasWrap.classList.add(splitView ? 'rv-stage--split' : 'rv-stage--overlay');
         var labels = document.createElement('div');
         labels.className = 'rv-stage-labels';
-        // 실측/예측 라벨 밑에 각 값을, 가운데엔 오차 Δ + RMSE (좌상단 HUD 패널을 대체).
+        // 라벨 밑에 각 값을, 가운데엔 오차 Δ + RMSE — 오차는 AI 예측이 실제 모델일 때만(임시 값끼리 비교는 의미 없다).
         labels.innerHTML =
-            '<div class="rv-vlabel rv-vlabel-real" id="rv-vlabel-real"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>실측</span><span class="rv-vlabel-val" id="rv-real-roll">0.0°</span></div>' +
-            '<div class="rv-vlabel rv-vlabel-pred" id="rv-vlabel-pred"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>예측</span><span class="rv-vlabel-val" id="rv-pred-roll">0.0°</span></div>' +
-            '<div class="rv-stage-center" id="rv-stage-center">' +
+            '<div class="rv-vlabel rv-vlabel-real" id="rv-vlabel-real"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>물리 모델</span><span class="rv-vlabel-val" id="rv-real-roll">0.0°</span></div>' +
+            '<div class="rv-vlabel rv-vlabel-pred" id="rv-vlabel-pred"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>AI 예측 · 준비 중</span><span class="rv-vlabel-val" id="rv-pred-roll">0.0°</span></div>' +
+            '<div class="rv-stage-center" id="rv-stage-center"' + (RollPrediction.isMock ? ' hidden' : '') + '>' +
                 '<span class="rv-stage-err-lab">오차</span>' +
                 '<span class="rv-stage-errbox"><span class="rv-stage-err-mark">Δ</span><span class="rv-stage-errnum rv-roll-safe" id="rv-clino-gap">0.0°</span></span>' +
                 '<span class="rv-stage-rmse">RMSE <b id="rv-rmse">0.0°</b></span>' +
@@ -2967,7 +2967,7 @@ var RollViewer = (function () {
             var absRoll = Math.abs(smoothRoll);
             var absPitch = Math.abs(smoothPitch);
             updateMetronomes(smoothRoll, smoothPredRoll);
-            // 실측·예측은 중립(심각도색 없음) — 강조는 오차 한 줄에 몰아준다.
+            // 물리 모델·예측은 중립(심각도색 없음) — 강조는 오차 한 줄에 몰아준다.
             var _reEl = document.getElementById('rv-real-roll');
             if (_reEl) _reEl.textContent = absRoll.toFixed(1) + '°';
             var _prEl = document.getElementById('rv-pred-roll');
@@ -3199,7 +3199,7 @@ var RollViewer = (function () {
     }
 
     // ── 클리노미터(경사계) 계기 ──
-    // 하나의 부채꼴 눈금 위에 실측(인광 청록 바늘)과 예측(황동 바늘)을 겹쳐 표시한다.
+    // 하나의 부채꼴 눈금 위에 물리 모델(인광 청록 바늘)과 예측(황동 바늘)을 겹쳐 표시한다.
     // 두 바늘 사이의 빨간 부채꼴이 곧 예측 오차다. ±40° 범위, 위험 임계 15°.
     var _CLINO = { cx: 160, cy: 158, R: 140, Lr: 134, Lp: 120, range: 40, caution: 10, danger: 15 };
 
@@ -3209,7 +3209,7 @@ var RollViewer = (function () {
     }
 
 
-    // 실측·예측 바늘을 동일 눈금 위에서 회전시키고, 두 바늘 사이를 오차 부채꼴로 채운다.
+    // 물리 모델·예측 바늘을 동일 눈금 위에서 회전시키고, 두 바늘 사이를 오차 부채꼴로 채운다.
     function updateMetronomes(realDeg, predDeg) {
         var C = _CLINO;
         var clamp = function (dv) { return Math.max(-C.range, Math.min(C.range, dv)); };
@@ -3226,7 +3226,7 @@ var RollViewer = (function () {
             var err = Math.min(Math.abs(realDeg - predDeg) / 8, 1);   // 8° 이상이면 최대 강도
             wedgeEl.setAttribute('opacity', (0.12 + 0.5 * err).toFixed(3));
         }
-        // 오차 수치 = |실측 − 예측| — HUD의 주값(오차 행). 유일하게 심각도색으로 강조된다.
+        // 오차 수치 = |물리 모델 − 예측| — HUD의 주값(오차 행). 유일하게 심각도색으로 강조된다.
         var gapEl = document.getElementById('rv-clino-gap');
         if (gapEl) {
             var gap = Math.abs(realDeg - predDeg);
@@ -3320,10 +3320,10 @@ var RollViewer = (function () {
         }
     }
 
-    // ── 횡요 트레이스 리본 — 실측(실선) vs 예측(점선) 최근 90초 + 오차 밴드 ──
+    // ── 횡요 트레이스 리본 — 물리 모델(실선) vs 예측(점선) 최근 90초 + 오차 밴드 ──
     // 순간 오차 숫자는 진동 신호라 반 주기마다 0↔최대를 오간다. 시간축 겹침은
     // 위상 지연(점선의 가로 밀림)·진폭 오차(봉우리 높이차)·바이어스(세로 오프셋)를
-    // 형태로 구분해 보여준다. 선 인코딩은 HUD·3D와 동일(실측=primary 실선, 예측=하늘 점선).
+    // 형태로 구분해 보여준다. 선 인코딩은 HUD·3D와 동일(물리 모델=primary 실선, 예측=하늘 점선).
     function buildTraceRibbon() {
         var el = document.createElement('div');
         el.className = 'rv-trace' + (traceCollapsed ? ' rv-trace--collapsed' : '');
@@ -3332,9 +3332,9 @@ var RollViewer = (function () {
             '<div class="rv-trace-head">' +
                 '<span class="rv-trace-title">횡요 트레이스 · 최근 ' + TRACE_WINDOW + '초</span>' +
                 '<span class="rv-trace-legend" aria-hidden="true">' +
-                    '<span class="rv-trace-key"><i class="rv-trace-swatch"></i>실측</span>' +
-                    '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-pred"></i>예측</span>' +
-                    '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-band"></i>오차</span>' +
+                    '<span class="rv-trace-key"><i class="rv-trace-swatch"></i>물리 모델</span>' +
+                    '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-pred"></i>AI 예측 · 준비 중</span>' +
+                    (RollPrediction.isMock ? '' : '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-band"></i>오차</span>') +
                 '</span>' +
                 '<button class="rv-trace-toggle" id="rv-trace-toggle" title="트레이스 접기/펼치기" aria-expanded="' + String(!traceCollapsed) + '"><i class="fa-solid fa-chevron-down"></i></button>' +
             '</div>' +
@@ -3353,7 +3353,7 @@ var RollViewer = (function () {
             traceRO = new ResizeObserver(_traceResize);
             traceRO.observe(el.querySelector('.rv-trace-body'));
         }
-        // 호버 값 툴팁 + 크로스헤어 — 커서 지점의 실측·예측·오차를 읽는다(애널리틱스 룩).
+        // 호버 값 툴팁 + 크로스헤어 — 커서 지점의 물리 모델·예측·오차를 읽는다(애널리틱스 룩).
         var body = el.querySelector('.rv-trace-body');
         traceTip = document.createElement('div');
         traceTip.className = 'rv-trace-tip';
@@ -3413,7 +3413,7 @@ var RollViewer = (function () {
             var cs = getComputedStyle(document.documentElement);
             var _v = function (name, fb) { var v = cs.getPropertyValue(name).trim(); return v || fb; };
             traceCol = {
-                real: _v('--primary', '#2f6fed'),        // 실측 — primary 네이비 (진한 쪽 = 진실)
+                real: _v('--primary', '#2f6fed'),        // 물리 모델 — primary 네이비 (진한 쪽 = 진실)
                 pred: _v('--accent-glow', '#7cb9f4'),    // 예측 — 같은 계열 밝은 파랑 (밝은 쪽 = 추정)
                 realGlow: 'rgba(47, 111, 237, 0.5)',
                 predGlow: 'rgba(124, 185, 244, 0.4)',
@@ -3484,9 +3484,9 @@ var RollViewer = (function () {
             if (s.p != null) predPts.push({ x: spx, y: Y(s.p) });
         }
 
-        // 오차 밴드 — 실측 곡선(스무딩) → 예측 곡선(스무딩) 되돌아오는 닫힌 면. 중립 저채도.
+        // 오차 밴드 — 물리 모델 곡선(스무딩) → 예측 곡선(스무딩) 되돌아오는 닫힌 면. 중립 저채도.
         var hasPred = traceBuf[traceBuf.length - 1].p != null;
-        if (hasPred && bandPredPts.length >= 2) {
+        if (hasPred && !RollPrediction.isMock && bandPredPts.length >= 2) {
             ctx.beginPath();
             ctx.moveTo(realPts[0].x, realPts[0].y);
             _traceCurve(ctx, realPts);
@@ -3502,7 +3502,7 @@ var RollViewer = (function () {
             ctx.fill();
         }
 
-        // 예측 곡선 — 밝은 파랑, 스무딩 + 글로우 (실측 아래에 먼저, 살짝 얇게 = 추정)
+        // 예측 곡선 — 밝은 파랑, 스무딩 + 글로우 (물리 모델 아래에 먼저, 살짝 얇게 = 추정)
         if (predPts.length >= 2) {
             ctx.lineWidth = 1.5 * dpr;
             ctx.strokeStyle = traceCol.pred;
@@ -3514,7 +3514,7 @@ var RollViewer = (function () {
             ctx.stroke();
             ctx.shadowBlur = 0;
         }
-        // 실측 곡선 — 네이비, 스무딩 + 글로우 (진실, 더 굵게)
+        // 물리 모델 곡선 — 네이비, 스무딩 + 글로우 (진실, 더 굵게)
         ctx.lineWidth = 2 * dpr;
         ctx.strokeStyle = traceCol.real;
         ctx.shadowColor = traceCol.realGlow;
@@ -3568,7 +3568,7 @@ var RollViewer = (function () {
         ctx.stroke();
     }
 
-    // 호버: 최근접 샘플 → 수직 크로스헤어 + 곡선 마커 + 값 툴팁(실측/예측/오차)
+    // 호버: 최근접 샘플 → 수직 크로스헤어 + 곡선 마커 + 값 툴팁(물리 모델/예측/오차)
     function _traceHover(dpr, w, h, pad, X, Y, now) {
         var ctx = traceCtx;
         var xDev = traceHoverX * dpr;
@@ -3590,10 +3590,10 @@ var RollViewer = (function () {
         if (traceTip) {
             var ago = Math.max(0, now - best.t);
             var html = '<div class="rv-trace-tip-t">' + ago.toFixed(1) + '초 전</div>' +
-                '<div class="rv-trace-tip-row"><i style="background:' + traceCol.real + '"></i>실측<b>' + best.r.toFixed(1) + '°</b></div>';
+                '<div class="rv-trace-tip-row"><i style="background:' + traceCol.real + '"></i>물리 모델<b>' + best.r.toFixed(1) + '°</b></div>';
             if (best.p != null) {
-                html += '<div class="rv-trace-tip-row"><i style="background:' + traceCol.pred + '"></i>예측<b>' + best.p.toFixed(1) + '°</b></div>' +
-                    '<div class="rv-trace-tip-row rv-trace-tip-gap"><i></i>오차<b>' + Math.abs(best.r - best.p).toFixed(1) + '°</b></div>';
+                html += '<div class="rv-trace-tip-row"><i style="background:' + traceCol.pred + '"></i>AI 예측 · 준비 중<b>' + best.p.toFixed(1) + '°</b></div>';
+                if (!RollPrediction.isMock) html += '<div class="rv-trace-tip-row rv-trace-tip-gap"><i></i>오차<b>' + Math.abs(best.r - best.p).toFixed(1) + '°</b></div>';
             }
             traceTip.innerHTML = html;
             traceTip.style.display = 'block';

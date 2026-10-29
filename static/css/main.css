@@ -8086,7 +8086,7 @@ button, .btn, [class*="-btn"] {
 }
 .rv-clino-cell-real .rv-clino-tag { color: var(--primary); }
 .rv-clino-cell-pred .rv-clino-tag { color: var(--accent-glow); }
-/* 실측/예측 — 보조 쌍(작게). 히어로는 오차(.rv-clino-gap-val). */
+/* 물리 모델/예측 — 보조 쌍(작게). 히어로는 오차(.rv-clino-gap-val). */
 .rv-clino-val {
     font-family: var(--font-data);
     font-size: 1.0rem;
@@ -8112,7 +8112,7 @@ button, .btn, [class*="-btn"] {
     letter-spacing: 2px;
     color: var(--text-dim);
 }
-/* 오차 = 이 카드의 히어로(실측−예측 차이). 크게 + 심각도 색. */
+/* 오차 = 이 카드의 히어로(물리 모델−예측 차이). 크게 + 심각도 색. */
 .rv-clino-gap-val {
     font-family: var(--font-data);
     font-size: 2.6rem;
@@ -8451,7 +8451,7 @@ button, .btn, [class*="-btn"] {
     .rv-viewseg-btn span, .rv-tb-btn span, .rv-tb-back span { display: none; }
 }
 
-/* ── Stage labels: which hull is 실측 / 예측 (overlay legend + split per-half) ── */
+/* ── Stage labels: which hull is 물리 모델 / 예측 (overlay legend + split per-half) ── */
 .rv-stage-labels { position: absolute; top: 14px; left: 0; right: 0; height: 0; z-index: 7; pointer-events: none; }
 .rv-vlabel {
     position: absolute; top: 0; transform: translateX(-50%);
@@ -8634,9 +8634,9 @@ button, .btn, [class*="-btn"] {
 /* end simulation bottom-bar */
 
 /* ════════════════════════════════════════════════════════════════════════
-   Roll viewer — 실측 / 예측 legend key (overlay mode)
+   Roll viewer — 물리 모델 / 예측 legend key (overlay mode)
    Instead of two chips floating mid-stage, dock ONE compact key in the top-left
-   that also names the encoding (실선 = 실측, 고스트 = 예측). The hull rendering
+   that also names the encoding (실선 = 물리 모델, 고스트 = 예측). The hull rendering
    (solid blue vs sky ghost) does the real binding; this key just explains it.
    Split mode keeps one label centred over each half (unchanged).
    ════════════════════════════════════════════════════════════════════════ */
@@ -8648,7 +8648,7 @@ button, .btn, [class*="-btn"] {
     box-shadow: var(--map-glass-shadow);
     backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
-/* 실측/예측 행 — 라벨 왼쪽 · 값 오른쪽(한 줄) */
+/* 물리 모델/예측 행 — 라벨 왼쪽 · 값 오른쪽(한 줄) */
 .rv-layout-b .rv-stage--overlay .rv-vlabel {
     position: static; transform: none; left: auto; top: auto;
     flex-direction: row; align-items: center; justify-content: space-between; gap: 18px;
@@ -8664,6 +8664,7 @@ button, .btn, [class*="-btn"] {
     margin-top: 3px; padding: 6px 0 0; border-top: 1px solid var(--map-glass-border);
 }
 .rv-layout-b .rv-stage--overlay .rv-stage-errbox { justify-content: flex-start; }
+.rv-stage-center[hidden] { display: none; }   /* AI 예측이 임시 값이면 오차·RMSE 를 숨긴다 */
 .rv-layout-b .rv-stage--overlay .rv-stage-errnum { font-size: 1.0rem; }
 /* end legend key */
 
@@ -8971,8 +8972,8 @@ button, .btn, [class*="-btn"] {
 
 /* ════════════════════════════════════════════════════════════════════════
    Roll viewer — 횡요각 telemetry HUD (replaces the bottom console bar)
-   One compact card, top-left of the 3D stage: legend (실측/예측 dots) + roll
-   readout (실측/오차/예측) + prediction accuracy (RMSE/Δ). The 3D scene now owns
+   One compact card, top-left of the 3D stage: legend (물리 모델/예측 dots) + roll
+   readout (물리 모델/오차/예측) + prediction accuracy (RMSE/Δ). The 3D scene now owns
    the full height. Read-only → pointer-events:none so it never blocks orbit drag.
    Reuses the old console element ids, so the per-frame update fns are untouched.
    ════════════════════════════════════════════════════════════════════════ */
@@ -8988,7 +8989,7 @@ button, .btn, [class*="-btn"] {
     font-family: var(--font-body);
     pointer-events: none;
 }
-/* 실측·예측·오차 3행 계기 — [dot/mark | tag | 값(우측정렬)] 열 맞춤.
+/* 물리 모델·예측·오차 3행 계기 — [dot/mark | tag | 값(우측정렬)] 열 맞춤.
    값은 모두 오른쪽 끝에 정렬돼 스캔하기 쉽다. */
 .rv-hud-lines { display: flex; flex-direction: column; gap: 5px; margin: 2px 0 0; }
 .rv-hud-line { display: grid; grid-template-columns: 14px auto 1fr; align-items: center; gap: 8px; }
@@ -9010,7 +9011,7 @@ button, .btn, [class*="-btn"] {
     /* 0.6rem(9.6px)은 한글 가독선 미달 — 데이터 우위는 유지하되 읽히는 크기로 */
     font-size: 0.7rem; font-weight: 700; letter-spacing: 0.5px; color: var(--text-sub);
 }
-/* 슬림 세로 틱 — 원(圓)은 실측/예측 범례 전용으로 비워 둔다(마커 중복 제거). */
+/* 슬림 세로 틱 — 원(圓)은 물리 모델/예측 범례 전용으로 비워 둔다(마커 중복 제거). */
 .rv-hud-eyebrow::before {
     content: ''; width: 3px; height: 10px; margin-right: 8px; border-radius: 1px;
     background: var(--primary);
@@ -9051,7 +9052,7 @@ button, .btn, [class*="-btn"] {
 .rv-hud .rv-scenario-turn-val.rv-turn-danger { color: var(--sev-warning); }
 .rv-hud .rv-turn-progress { margin-top: 7px; }
 
-/* ── 횡요 트레이스 리본 — 무대 아래 in-flow 스트립 (실측 vs 예측 시간축 비교) ── */
+/* ── 횡요 트레이스 리본 — 무대 아래 in-flow 스트립 (물리 모델 vs 예측 시간축 비교) ── */
 .rv-trace {
     flex: 0 0 auto;
     display: flex; flex-direction: column;
@@ -9086,7 +9087,7 @@ button, .btn, [class*="-btn"] {
 .rv-trace-body { height: 92px; padding: 0 14px 8px; position: relative; }
 .rv-trace-body canvas { display: block; width: 100%; height: 100%; }
 .rv-trace--collapsed .rv-trace-body { display: none; }
-/* 호버 값 툴팁 — 커서 지점의 실측/예측/오차 */
+/* 호버 값 툴팁 — 커서 지점의 물리 모델/예측/오차 */
 .rv-trace-tip {
     position: absolute; z-index: 4; pointer-events: none;
     min-width: 88px; padding: 7px 9px;
