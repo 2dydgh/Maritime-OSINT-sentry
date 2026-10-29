@@ -45,6 +45,12 @@
   // 지금 장면 조정값(카메라·안개·항적·물보라)의 기준 선체 길이는 30 단위 — 실제 길이에 맞춰 곱한다.
   function sceneScale(lengthM) { return lengthM / 30; }
 
+  // 흰 물마루 양(0..1) — 파 경사(H/λ) 2% 미만은 없음, 8% 이상은 가득. 잔잔하면 거품이 없다.
+  function foamAmount(waveHeightM, wavelengthM) {
+    if (!(wavelengthM > 0) || !(waveHeightM > 0)) return 0;
+    return Math.max(0, Math.min(1, (waveHeightM / wavelengthM - 0.02) / 0.06));
+  }
+
   // 실제 축척: 배는 장면에서 늘 30 단위로 정규화하고, 파도(m)를 배 길이에 맞춰 줄이거나 키운다.
   // 그러면 카메라·안개·항적 같은 조정값은 그대로 두고 배와 파도의 비율만 실제가 된다.
   // (파장·진폭을 1/s 로 → k×s, A÷s. Q·k·A 와 시간 ω 는 그대로.)
@@ -65,7 +71,8 @@
     TYPE_DIMS: TYPE_DIMS,
     shipDims: shipDims,
     sceneScale: sceneScale,
-    scaleWaves: scaleWaves
+    scaleWaves: scaleWaves,
+    foamAmount: foamAmount
   };
 
   if (typeof module !== 'undefined' && module.exports) {

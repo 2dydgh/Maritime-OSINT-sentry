@@ -17,7 +17,6 @@ var RollViewer = (function () {
     var _predGhostMats = [];               // 예측 선박 전용(클론된) 머티리얼 — 고스트 처리 대상
     var _predEdgeMats = [];                // 예측 헐 EdgesGeometry 외곽선 머티리얼
     var _predGhostReady = false;
-    var heelRefGroup = null;               // 수평(0°) 기준선 — 선박 위치만 따라가고 롤은 따라가지 않음
     var _HEEL = { deckY: 5.0, half: 8.5 }; // 횡요 사다리 끝점 좌표(라벨 투영용)
     var _setRightPanel = null;             // 우측 패널(시뮬레이션/상세) 상호배타 토글 — load()에서 배선
     var waterMesh = null;
@@ -71,6 +70,7 @@ var RollViewer = (function () {
     var naturalRollPeriod = null;  // beam/GM-derived ship roll period — drives resonance amplification
     var _sceneScale = 1;           // 배 실제 길이(m) / 30 — 장면은 배를 30 단위로 두고 파도를 이만큼 줄인다(실제 축척)
     var SHIP_SCENE_LEN = 30;       // 정규화한 선체 길이(장면 단위)
+    var _hullScale = 1;            // 코드 모형 → 정규화 길이 배율(흘수 오프셋도 같이 키운다)
     var sogSignalLost = false;
 
     var sprayPoints = null;
@@ -528,7 +528,6 @@ var RollViewer = (function () {
         buildSky();
         buildSun();   // sunPosition 따라가는 부드러운 태양 (위치 고정 + 톤다운)
         buildWater();
-        buildCompass();
         buildShip(shipType);
         if (shipGroup) {
             shipGroupPred = shipGroup.clone(true);
@@ -536,19 +535,14 @@ var RollViewer = (function () {
             scene.add(shipGroupPred);
             // 선체 위 attitude 사다리(가로선)는 제거함 — 정밀 각도는 하단 클리노미터가 담당하고,
             // 3D 무대는 선체가 직접 기우는 모습 + 단일 수평 기준선만으로 깔끔하게 비교한다.
-            _buildHeelHorizon();   // 수평 0° 기준선 (유일하게 남는 가로 기준)
             // 기본은 고스트 겹쳐보기 — 예측 선박을 반투명 하늘색으로 처리한다.
             setShipViewMode(!splitView);
         }
         // 초기 분위기(기본 한낮)에 맞춰 선실 창 발광을 끈다 — 대낮에 불 켜진 창 방지.
         _applyMoodToShipEmissive();
 
-        buildSeaMarkers();
-        buildDistantVessels();
-        // buildNavBuoys();  // 항로 표지 부표 제거 — 크기·존재감이 횡요 판독에 방해되어 비활성화(함수는 보존)
         buildContactShadow();
         buildSpray();
-        buildRadarIndicator();
         startAnimation();
         _initHistories();
     }
@@ -757,10 +751,10 @@ var RollViewer = (function () {
         },
         // 한낮 — sun high, clear blue sky (low turbidity), bright bluer sea.
         noon: {
-            top: 0x1a6fd0, mid: 0x3a9be0, horizon: 0xbfe3ff, warm: 0xe8f4ff,
-            bg: 0x2a7fd0, fog: 0x9fcfff, sunColor: 0xffffff, sunIntensity: 2.4,
-            waterColor: 0x064a6e, exposure: 0.62, bloom: 0,
-            turbidity: 4, rayleigh: 1.2
+            top: 0x1a6fd0, mid: 0x3a9be0, horizon: 0x9cc9ee, warm: 0xe8f4ff,
+            bg: 0x2a7fd0, fog: 0x8fbfe6, sunColor: 0xffffff, sunIntensity: 2.4,
+            waterColor: 0x0a3d5c, exposure: 0.55, bloom: 0,
+            turbidity: 2.2, rayleigh: 1.6   // 맑은 공기 — 뿌연 흰 하늘 대신 파란 하늘, 물색은 깊게
         },
         // 황혼 — 골든과 확실히 구분: 태양을 수평선까지 내리고(elev 1°) 더 어둡게(exp 0.5),
         // 짙은 주황·적색(sunColor)·어두운 물. 골든은 밝은 금빛, 황혼은 어둑한 노을.
@@ -779,13 +773,14 @@ var RollViewer = (function () {
     // ── Weather-based visual modifiers ──
     function getWeatherModifiers() {
         if (!weather) {
-            return { fogDensity: 0.0004, cloudOpacity: 0.5, sunIntensity: 1.0, saturation: 1.0, turbidity: 4, bloomStrength: 0.4 };
+            return { fogDensity: 0.00007, cloudOpacity: 0.5, sunIntensity: 1.0, saturation: 1.0, turbidity: 4, bloomStrength: 0.4 };
         }
         var ws = weather.windSpeed || 0;
         var wh = weather.waveHeight || 0;
         var severity = Math.min(1, Math.max(ws / 30, wh / 4));
         return {
-            fogDensity: 0.0003 + severity * 0.0007,
+            // 맑은 공기 — 예전의 우윳빛 안개(0.0003+0.0007·s)를 기본 ¼ 이하로, 악천후 추가분도 절반 이하로
+            fogDensity: 0.00007 + severity * 0.0002,
             cloudOpacity: 0.3 + severity * 0.5,
             sunIntensity: 1.0 - severity * 0.5,
             saturation: 1.0 - severity * 0.3,
@@ -811,8 +806,8 @@ var RollViewer = (function () {
                 theta = THREE.MathUtils.degToRad(180);
                 break;
             case 'noon':
-                // 한낮 — 태양 고도 28°, 정면. 긴 글린트 대신 또렷한 반사점.
-                phi = THREE.MathUtils.degToRad(90 - 28);
+                // 한낮 — 태양 고도 40°(28°는 하늘이 하얗게 번짐), 정면. 또렷한 반사점.
+                phi = THREE.MathUtils.degToRad(90 - 40);
                 theta = THREE.MathUtils.degToRad(180);
                 break;
             case 'dusk':
@@ -1294,276 +1289,6 @@ var RollViewer = (function () {
         scene.add(wakePoints);
     }
 
-
-    // ── Sea markers — floating foam/debris patches that stream past the ship ──
-    var seaMarkers = [];
-    var SEA_MARKER_COUNT = 60;
-
-    // ── Radar-style heading & turn indicator inside compass ──
-    // ── Radar sweep — fan-shaped sector pointing in ship heading direction ──
-    var radarSweep = null;
-    var RADAR_HALF_ANGLE = Math.PI / 8; // 22.5° each side = 45° total fan
-
-    function buildRadarIndicator() {
-        var THREE = window.THREE;
-        if (!compassGroup) return;
-
-        // Fan sector mesh — rebuilt each frame to follow heading
-        radarSweep = new THREE.Mesh(
-            new THREE.BufferGeometry(),
-            new THREE.MeshBasicMaterial({
-                color: 0x22c55e, transparent: true, opacity: 0.55,
-                side: THREE.DoubleSide, depthWrite: false
-            })
-        );
-        radarSweep.position.y = 0.25;
-        compassGroup.add(radarSweep);
-    }
-
-    function animateRadarIndicator(headingRad) {
-        if (!radarSweep) return;
-        var THREE = window.THREE;
-
-        var radius = 13;
-        var segments = 16;
-        var centerAngle = headingRad + Math.PI / 2;
-        var startAngle = centerAngle - RADAR_HALF_ANGLE;
-        var endAngle = centerAngle + RADAR_HALF_ANGLE;
-
-        // Fan geometry: center vertex + arc vertices
-        var verts = [0, 0, 0];
-        for (var i = 0; i <= segments; i++) {
-            var t = i / segments;
-            var a = startAngle + (endAngle - startAngle) * t;
-            verts.push(Math.sin(a) * radius, 0, Math.cos(a) * radius);
-        }
-        var indices = [];
-        for (var j = 1; j <= segments; j++) {
-            indices.push(0, j, j + 1);
-        }
-
-        var geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-        geo.setIndex(indices);
-        if (radarSweep.geometry) radarSweep.geometry.dispose();
-        radarSweep.geometry = geo;
-    }
-
-    function buildSeaMarkers() {
-        var THREE = window.THREE;
-
-        // Procedural foam patch texture
-        var canvas = document.createElement('canvas');
-        canvas.width = 32;
-        canvas.height = 32;
-        var ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, 32, 32);
-        // Irregular foam blobs
-        for (var b = 0; b < 5; b++) {
-            var bx = 8 + Math.random() * 16;
-            var by = 8 + Math.random() * 16;
-            var br = 3 + Math.random() * 6;
-            var grad = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-            grad.addColorStop(0, 'rgba(255,255,255,0.6)');
-            grad.addColorStop(0.6, 'rgba(200,220,240,0.2)');
-            grad.addColorStop(1, 'rgba(200,220,240,0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(bx, by, br, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        var tex = new THREE.CanvasTexture(canvas);
-
-        for (var i = 0; i < SEA_MARKER_COUNT; i++) {
-            var mat = new THREE.SpriteMaterial({
-                map: tex,
-                transparent: true,
-                opacity: 0.15 + Math.random() * 0.2,
-                depthWrite: false
-            });
-            var sprite = new THREE.Sprite(mat);
-            var sz = 1.5 + Math.random() * 3;
-            sprite.scale.set(sz, sz * 0.5, 1);
-            sprite.rotation = Math.random() * Math.PI * 2;
-
-            // Scatter around ship's starting position
-            var mx = (Math.random() - 0.3) * 120;
-            var mz = (Math.random() - 0.5) * 100;
-            sprite.position.set(mx, 0.05, mz);
-
-            seaMarkers.push({
-                sprite: sprite,
-                x: mx,
-                z: mz,
-                bob: Math.random() * Math.PI * 2
-            });
-            scene.add(sprite);
-        }
-    }
-
-    function animateSeaMarkers(dt, headingRad, flowRate) {
-        // Markers are stationary in world. Respawn around ship's current position.
-        var sx = shipWorldPos.x;
-        var sz = shipWorldPos.z;
-
-        for (var i = 0; i < seaMarkers.length; i++) {
-            var m = seaMarkers[i];
-
-            // Distance from ship
-            var relX = m.x - sx;
-            var relZ = m.z - sz;
-            var dist = Math.sqrt(relX * relX + relZ * relZ);
-
-            // Respawn if too far from ship
-            if (dist > 80) {
-                // Respawn ahead/around ship in world coords
-                var fwdX = Math.cos(headingRad);
-                var fwdZ = -Math.sin(headingRad);
-                var aheadDist = 20 + Math.random() * 60;
-                var sideDist = (Math.random() - 0.5) * 90;
-                m.x = sx + fwdX * aheadDist - fwdZ * sideDist;
-                m.z = sz + fwdZ * aheadDist + fwdX * sideDist;
-            }
-
-            m.sprite.position.x = m.x;
-            m.sprite.position.z = m.z;
-            m.sprite.position.y = 0.05 + Math.sin(performance.now() * 0.001 + m.bob) * 0.03;
-        }
-    }
-
-    // ── Distant vessel silhouettes — populate the horizon for scale & depth ──
-    // Like water.png's scattered objects: a few far ships give the empty sea a sense
-    // of scale and layered distance, with the hero ship still the clear focus. Far
-    // enough that they don't need precise wave sampling — a gentle bob reads fine.
-    // (Bobbing nav buoys riding the wave field are a deferred follow-up.)
-    var distantVessels = [];
-    function buildDistantVessels() {
-        var THREE = window.THREE;
-        // angle (rad), distance, scale — spread around, kept off the camera's front-centre
-        var defs = [
-            { ang: 0.55, dist: 175, scale: 1.3 },
-            { ang: 1.5, dist: 320, scale: 2.1 },   // 더 먼 층 — 수평선 깊이
-            { ang: 2.35, dist: 235, scale: 1.8 },
-            { ang: 3.15, dist: 380, scale: 2.4 },  // 더 먼 층
-            { ang: 3.9, dist: 150, scale: 1.0 },
-            { ang: 4.7, dist: 300, scale: 1.9 },   // 더 먼 층
-            { ang: 5.2, dist: 205, scale: 1.45 }
-        ];
-        // Dark, lightly-reflective so it reads as a silhouette against the bright sky
-        // yet still catches the sky env map in every mood.
-        var hullMat = new THREE.MeshStandardMaterial({ color: 0x39434f, roughness: 0.72, metalness: 0.12 });
-        var superMat = new THREE.MeshStandardMaterial({ color: 0x2c343f, roughness: 0.7, metalness: 0.1 });
-
-        for (var i = 0; i < defs.length; i++) {
-            var d = defs[i];
-            var s = d.scale;
-            var g = new THREE.Group();
-
-            // Hull — long low block
-            var hull = new THREE.Mesh(new THREE.BoxGeometry(22 * s, 2.4 * s, 4 * s), hullMat);
-            hull.position.y = 1.0 * s;
-            g.add(hull);
-            // Bow taper — a wedge at the front
-            var bow = new THREE.Mesh(new THREE.BoxGeometry(4 * s, 2.4 * s, 4 * s), hullMat);
-            bow.position.set(12 * s, 1.0 * s, 0);
-            bow.rotation.y = Math.PI / 4;
-            g.add(bow);
-            // Superstructure — block toward the stern
-            var sup = new THREE.Mesh(new THREE.BoxGeometry(5 * s, 4 * s, 3.4 * s), superMat);
-            sup.position.set(-6 * s, 3.6 * s, 0);
-            g.add(sup);
-            // Funnel
-            var fun = new THREE.Mesh(new THREE.BoxGeometry(1.8 * s, 2.6 * s, 2 * s), superMat);
-            fun.position.set(-8.5 * s, 5.4 * s, 0);
-            g.add(fun);
-
-            g.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-
-            var px = Math.cos(d.ang) * d.dist;
-            var pz = Math.sin(d.ang) * d.dist;
-            g.position.set(px, -0.6 * s, pz);
-            g.rotation.y = d.ang + Math.PI / 2 + (i % 2 ? 0.5 : -0.4);   // varied headings
-            scene.add(g);
-
-            distantVessels.push({
-                group: g,
-                baseX: px,   // 배치 기준 상대 위치 — 매 프레임 shipWorldPos를 더해 수평선에 고정
-                baseZ: pz,
-                baseY: -0.6 * s,
-                scale: s,
-                phase: i * 1.7,
-                bobAmp: 0.18 * s,
-                bobFreq: 0.22 + i * 0.03
-            });
-        }
-    }
-
-    function animateDistantVessels(elapsed) {
-        // 배경 배는 배(shipWorldPos)를 따라가 항상 같은 먼 거리를 유지 — 전진해도 다가가 붙지 않음.
-        // 하늘·바다·구름과 동일한 처리. 배치 각도/거리(baseX/baseZ)는 상대 오프셋으로 보존.
-        for (var i = 0; i < distantVessels.length; i++) {
-            var v = distantVessels[i];
-            v.group.position.x = shipWorldPos.x + v.baseX;
-            v.group.position.z = shipWorldPos.z + v.baseZ;
-            v.group.position.y = v.baseY + Math.sin(elapsed * v.bobFreq + v.phase) * v.bobAmp;
-            v.group.rotation.z = Math.sin(elapsed * v.bobFreq * 0.8 + v.phase) * 0.015;
-        }
-    }
-
-    // ── Navigation buoys — 좌현(빨강 can)·우현(초록 cone)·안전수역(노랑) ──
-    // 미거리 스케일 기준점 + 바다 성격. 물결에 흔들리고 특성광이 은은히 점멸.
-    // 결정적 배치 — Math.random 미사용 (재현성 결의).
-    var navBuoys = [];
-    function buildNavBuoys() {
-        var THREE = window.THREE;
-        var defs = [
-            { ang: 1.15, dist: 52, type: 'port' },
-            { ang: 4.35, dist: 70, type: 'star' },
-            { ang: 5.75, dist: 44, type: 'safe' }
-        ];
-        var COL = { port: 0xd23b3b, star: 0x2fae55, safe: 0xe0b040 };
-        for (var i = 0; i < defs.length; i++) {
-            var d = defs[i], col = COL[d.type];
-            var bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.06 });
-            var darkMat = new THREE.MeshStandardMaterial({ color: 0x262b31, roughness: 0.72, metalness: 0.05 });
-            var lampMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.8, roughness: 0.4 });
-            var g = new THREE.Group();
-            // 부체(body) — 좌현=원기둥 can, 그 외=원뿔 cone
-            var body = (d.type === 'star')
-                ? new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.8, 14), bodyMat)
-                : new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.2, 2.5, 16), bodyMat);
-            body.position.y = 1.35;
-            g.add(body);
-            // 수중 하부(어둡게)
-            var base = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 0.55, 1.3, 14), darkMat);
-            base.position.y = 0.15;
-            g.add(base);
-            // 마스트 + 톱마크 + 등
-            var mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.9, 6), darkMat);
-            mast.position.y = 3.1;
-            g.add(mast);
-            var topmark = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), bodyMat);
-            topmark.position.y = 4.05;
-            g.add(topmark);
-            var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), lampMat);
-            lamp.position.y = 4.55;
-            g.add(lamp);
-            g.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-            g.position.set(Math.cos(d.ang) * d.dist, 0, Math.sin(d.ang) * d.dist);
-            scene.add(g);
-            navBuoys.push({ group: g, lamp: lampMat, phase: i * 2.1, bobAmp: 0.28, bobFreq: 0.55 + i * 0.06, blink: 1.4 + i * 0.5 });
-        }
-    }
-    function animateNavBuoys(elapsed) {
-        for (var i = 0; i < navBuoys.length; i++) {
-            var b = navBuoys[i];
-            b.group.position.y = Math.sin(elapsed * b.bobFreq + b.phase) * b.bobAmp;
-            b.group.rotation.z = Math.sin(elapsed * b.bobFreq * 0.9 + b.phase) * 0.06;
-            b.group.rotation.x = Math.cos(elapsed * b.bobFreq * 0.7 + b.phase) * 0.045;
-            // 특성광 — 느린 플래시(제곱으로 뾰족하게, 진폭은 은은)
-            if (b.lamp) b.lamp.emissiveIntensity = 0.35 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(elapsed * b.blink + b.phase), 3);
-        }
-    }
 
     // ── Turning scenario ──
     function buildTurnScenarioUI(canvasWrap) {
@@ -2996,69 +2721,6 @@ var RollViewer = (function () {
         addToShip(stripe);
     }
 
-    // ── buildCompass() — wave direction arrow + compass ring (grouped) ──
-    var compassGroup = null;
-
-    function buildCompass() {
-        var THREE = window.THREE;
-        var dirRad = (weather.waveDirection || 0) * Math.PI / 180;
-
-        compassGroup = new THREE.Group();
-
-        // Compass ring on water surface
-        var ringGeo = new THREE.RingGeometry(14, 14.3, 64);
-        ringGeo.rotateX(-Math.PI / 2);
-        var ringMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff, transparent: true, opacity: 0.3, side: THREE.DoubleSide
-        });
-        var compassRing = new THREE.Mesh(ringGeo, ringMat);
-        compassRing.position.y = 0.2;
-        compassGroup.add(compassRing);
-
-        // Cardinal direction labels (N, E, S, W)
-        var cardinals = [
-            { label: 'N', angle: 0, color: '#ef4444' },
-            { label: 'E', angle: Math.PI / 2, color: '#cbd5e1' },
-            { label: 'S', angle: Math.PI, color: '#cbd5e1' },
-            { label: 'W', angle: -Math.PI / 2, color: '#cbd5e1' }
-        ];
-        cardinals.forEach(function (c) {
-            var cv = document.createElement('canvas');
-            cv.width = 128; cv.height = 128;
-            var cx = cv.getContext('2d');
-            cx.fillStyle = c.color;
-            cx.font = "600 88px 'Rajdhani', 'S-CoreDream-6Bold', 'Pretendard Variable', sans-serif";
-            cx.textAlign = 'center';
-            cx.textBaseline = 'middle';
-            cx.fillText(c.label, 64, 68);
-            var tex = new THREE.CanvasTexture(cv);
-            var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.7 }));
-            // 배 회전/이동과 같은 좌표계(x=cos, z=-sin)를 써야 조우각 0°일 때
-            // 배 선수가 실제로 WAVE 마커를 향하게 된다 (예전엔 sin/cos라 90도 어긋났었음).
-            sp.position.set(Math.cos(c.angle) * 15.5, 1.4, -Math.sin(c.angle) * 15.5);
-            sp.scale.set(1.9, 1.9, 1);
-            compassGroup.add(sp);
-        });
-
-        // "WAVE" label only (arrow removed). 배 헤딩과 같은 좌표계(cos, -sin) —
-        // 위 cardinal 마커와 동일한 이유로 맞춰야 조우각과 시각적 방향이 일치한다.
-        var arrowDir = new THREE.Vector3(Math.cos(dirRad), 0, -Math.sin(dirRad));
-        var canvas = document.createElement('canvas');
-        canvas.width = 128; canvas.height = 32;
-        var ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#2f6fed';
-        ctx.font = "700 20px 'Rajdhani', 'S-CoreDream-6Bold', 'Pretendard Variable', sans-serif";
-        ctx.textAlign = 'center';
-        ctx.fillText('WAVE ' + Math.round(weather.waveDirection) + '°', 64, 22);
-        var texture = new THREE.CanvasTexture(canvas);
-        var sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, opacity: 0.9 }));
-        sprite.position.set(arrowDir.x * 14, 1.5, arrowDir.z * 14);
-        sprite.scale.set(6, 1.5, 1);
-        compassGroup.add(sprite);
-
-        scene.add(compassGroup);
-    }
-
     // ── buildSpray() — bow spray particle system ──
     // ── buildSpray() — sea mist / fog particle system ──
     // ── buildSpray() — 선수 포말 입자(정상 bow wave + 슬램 스프레이). sprayPoints는 매 프레임
@@ -3232,11 +2894,11 @@ var RollViewer = (function () {
                 if (vs.indexOf('gerstnerDisplace') === -1) {
                     vs = vs.replace(
                         'uniform float time;',
-                        'uniform float time;\nvarying vec3 vGerstnerNormal;\n' + Gerstner.GLSL_SNIPPET
+                        'uniform float time;\nvarying vec3 vGerstnerNormal;\nvarying float vCrest;\nuniform float uAmpSum;\n' + Gerstner.GLSL_SNIPPET
                     );
                     vs = vs.replace(
                         'void main() {',
-                        'void main() {\n\tvec3 gPos = position + gerstnerDisplace( position.xy );\n\tvGerstnerNormal = gerstnerNormal( position.xy );'
+                        'void main() {\n\tvec3 gDisp = gerstnerDisplace( position.xy );\n\tvec3 gPos = position + gDisp;\n\tvGerstnerNormal = gerstnerNormal( position.xy );\n\tvCrest = uAmpSum > 0.0 ? clamp( gDisp.z / uAmpSum, -1.0, 1.0 ) : 0.0;'
                     );
                     vs = vs.replace('modelMatrix * vec4( position, 1.0 )', 'modelMatrix * vec4( gPos, 1.0 )');
                     vs = vs.replace('modelViewMatrix * vec4( position, 1.0 )', 'modelViewMatrix * vec4( gPos, 1.0 )');
@@ -3248,11 +2910,17 @@ var RollViewer = (function () {
                     var fsh = wmat.fragmentShader;
                     fsh = fsh.replace(
                         'varying vec4 worldPosition;',
-                        'varying vec4 worldPosition;\nvarying vec3 vGerstnerNormal;\nuniform float uCrestTilt;'
+                        'varying vec4 worldPosition;\nvarying vec3 vGerstnerNormal;\nuniform float uCrestTilt;\nvarying float vCrest;\nuniform float uFoam;'
                     );
                     fsh = fsh.replace(
                         'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
                         'vec3 detailN = normalize( noise.xzy * vec3( 1.2, 1.0, 1.2 ) );\n\tvec3 surfaceNormal = normalize( detailN + vec3( vGerstnerNormal.x, 0.0, vGerstnerNormal.z ) * uCrestTilt );'
+                    );
+                    // 흰 물마루 — 마루 높이(vCrest) 상위 구간에만, 양은 파 경사 비례(RollPhysics.foamAmount → uFoam).
+                    // 잔잔하면 uFoam=0 이라 거품이 전혀 없다. 잔물결 노이즈로 가장자리를 깨서 띠처럼 보이지 않게.
+                    fsh = fsh.replace(
+                        'gl_FragColor = vec4( outgoingLight, alpha );',
+                        'float foamMask = smoothstep( 0.35, 0.8, vCrest ) * uFoam * ( 0.55 + 0.45 * detailN.y );\n\toutgoingLight = mix( outgoingLight, vec3( 0.86, 0.90, 0.93 ), clamp( foamMask, 0.0, 0.85 ) );\n\tgl_FragColor = vec4( outgoingLight, alpha );'
                     );
                     // rf0은 레퍼런스(water.png)와 동일하게 THREE.Water 기본값 0.3 유지.
                     // (0.16으로 낮췄더니 정면 반사가 줄어 물이 어둡고 초록끼가 돌았다 → 되돌림)
@@ -3267,7 +2935,9 @@ var RollViewer = (function () {
                     wmat.uniforms.uWaveCount = { value: 0 };
                     wmat.uniforms.uWaveDir = { value: dirArr };
                     wmat.uniforms.uWaveParams = { value: parArr };
-                    wmat.uniforms.uCrestTilt = { value: 0.6 };   // 0.85→0.6 — 정반사 과장(은박지 번들거림) 완화로 덜 인위적
+                    wmat.uniforms.uCrestTilt = { value: 0.6 };
+                    wmat.uniforms.uAmpSum = { value: 0 };
+                    wmat.uniforms.uFoam = { value: 0 };   // 0.85→0.6 — 정반사 과장(은박지 번들거림) 완화로 덜 인위적
                     wmat.needsUpdate = true;
                     _waterPatched = true;
                     _applyWavesToWater();
@@ -3297,6 +2967,17 @@ var RollViewer = (function () {
             }
         }
         u.uWaveCount.value = Math.min(_waves.length, max);
+        var ampSum = 0;
+        for (var j = 0; j < _waves.length && j < max; j++) ampSum += _waves[j].A;
+        if (u.uAmpSum) u.uAmpSum.value = ampSum;
+        if (u.uFoam) u.uFoam.value = _foamAmount();
+    }
+
+    // 물마루 양 — 실제 파고(m)와 실제 파장(m, 심해 분산) 기준이라 축척과 무관
+    function _foamAmount() {
+        var vw = _visualWeather();
+        var T = (vw && vw.wavePeriod) || 8;
+        return RollPhysics.foamAmount((vw && vw.waveHeight) || 0, 9.81 * T * T / (2 * Math.PI));
     }
 
     // ── setSkyMood(mood) — live switch the sky/sun/water/lights to a preset ──
@@ -3465,7 +3146,8 @@ var RollViewer = (function () {
         var THREE = window.THREE;
         var box = new THREE.Box3().setFromObject(group);
         var len = box.max.x - box.min.x;
-        if (len > 0 && isFinite(len)) group.scale.setScalar(SHIP_SCENE_LEN / len);
+        _hullScale = (len > 0 && isFinite(len)) ? SHIP_SCENE_LEN / len : 1;
+        group.scale.setScalar(_hullScale);
     }
 
     // ── buildShip(type) — GLTF model with code-based fallback ──
@@ -3529,7 +3211,7 @@ var RollViewer = (function () {
 
         buildNavLights(type);
 
-        shipGroup.position.y = -0.8;
+        shipGroup.position.y = -0.8 * _hullScale;
         scene.add(shipGroup);
     }
 
@@ -4442,9 +4124,6 @@ var RollViewer = (function () {
                 cloudGroup.position.z = shipWorldPos.z;
             }
             // ── Animate sea markers (stationary in world, ship passes them) ──
-            animateSeaMarkers(dt, headingRad, 0);
-            animateDistantVessels(elapsed);
-            // animateNavBuoys(elapsed);  // 부표 비활성화(위 buildNavBuoys 주석 참조)
 
             animateWater(elapsed);
 
@@ -4615,7 +4294,7 @@ var RollViewer = (function () {
             if (shipGroup) {
                 shipGroup.position.x = shipWorldPos.x + _swayX;
                 shipGroup.position.z = shipWorldPos.z + _swayZ;
-                shipGroup.position.y = -0.8 + _heavePos + capsizeSinkY;
+                shipGroup.position.y = -0.8 * _hullScale + _heavePos + capsizeSinkY;   // 흘수도 선체 배율만큼
                 shipGroup.rotation.y = headingRad + _yawSmooth;
                 shipGroup.rotation.x = smoothRoll * (Math.PI / 180);
                 shipGroup.rotation.z = smoothPitch * (Math.PI / 180);
@@ -4625,19 +4304,15 @@ var RollViewer = (function () {
                     shipGroupPred.rotation.x = smoothPredRoll * (Math.PI / 180);
                     shipGroupPred.rotation.z = smoothPredPitch * (Math.PI / 180);
                 }
-                // 수평 기준선은 위치만 따라가고 자세(롤/피치)는 따라가지 않는다 → 항상 수평.
-                if (heelRefGroup) {
-                    heelRefGroup.position.copy(shipGroup.position);
-                    heelRefGroup.rotation.y = headingRad;
-                }
             }
 
             // ── 선수 포말(정상 bow wave) + 슬램 스프레이 ──
             // bowFoam: 속도 클수록 상시 뱃머리 포말. slam: 마루(_bowCrest>0)에 속도로 처박힐 때 물보라.
             if (sprayPoints) {
                 var _bowFoam = Math.min(smoothSpeed / 14, 1) * 0.85;
-                var _slam = Math.min(1, Math.max(0, _bowCrest) / Math.max(weather.waveHeight * 0.6, 0.6))
-                            * Math.min(smoothSpeed / 7, 1);
+                // _bowCrest 는 장면 단위(축척 반영) — 파고도 같은 단위로 나눈다. 양은 파 경사(물마루 양)에 비례.
+                var _slam = Math.min(1, Math.max(0, _bowCrest) / Math.max(weather.waveHeight / _sceneScale * 0.6, 0.6 / _sceneScale))
+                            * Math.min(smoothSpeed / 7, 1) * (0.25 + 0.75 * _foamAmount());
                 sprayPoints.position.set(shipWorldPos.x, 0, shipWorldPos.z);   // 선체에 부착
                 animateSpray(dt, headingRad, _bowFoam, _slam);
             }
@@ -4654,10 +4329,6 @@ var RollViewer = (function () {
             }
 
             // ── Compass follows ship ──
-            if (compassGroup) {
-                compassGroup.position.x = shipWorldPos.x;
-                compassGroup.position.z = shipWorldPos.z;
-            }
 
             // ── Shadow light follows ship ──
             if (mainDirLight) {
@@ -4667,7 +4338,6 @@ var RollViewer = (function () {
             }
 
             // ── Radar heading & turn indicator ──
-            animateRadarIndicator(headingRad);
 
 
             // ── Camera follows ship: position + orbit behind heading ──
@@ -5410,26 +5080,6 @@ var RollViewer = (function () {
     }
 
 
-    // ── 수평(0°) 기준선 ──
-    // 선박 위치만 따라가고 롤은 따라가지 않는 '항상 수평'인 기준선. 이 선 대비 두 사다리가
-    // 몇 도 기울었는지를 눈으로 비교하게 해준다 (인공 수평의 horizon 역할).
-    function _buildHeelHorizon() {
-        var THREE = window.THREE;
-        if (!THREE || !scene) return;
-        heelRefGroup = new THREE.Group();
-        var W = 11, deckY = _HEEL.deckY;
-        var mat = new THREE.LineDashedMaterial({
-            color: 0x9fb2c8, transparent: true, opacity: 0.5, dashSize: 0.7, gapSize: 0.5,
-            depthTest: false, depthWrite: false
-        });
-        var line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(0, deckY, -W), new THREE.Vector3(0, deckY, W)]), mat);
-        line.computeLineDistances(); line.renderOrder = 998;
-        heelRefGroup.add(line);
-        // 작은 수평 기준 핍(중앙)
-        scene.add(heelRefGroup);
-    }
-
 
 
     // ── 고스트 겹쳐보기 / 나눠보기 ──
@@ -5612,32 +5262,13 @@ var RollViewer = (function () {
         sunPosition = null;
         saturationPass = null;
         godRaysShaderPass = null;
-        compassGroup = null;
         cloudGroup = null;
         _cloudSprites = [];
 
         // Clear material cache
         _shipMatCache = {};
 
-        seaMarkers = [];
-        for (var _dv = 0; _dv < distantVessels.length; _dv++) {
-            var _dvg = distantVessels[_dv].group;
-            if (_dvg) _dvg.traverse(function (o) {
-                if (o.geometry) o.geometry.dispose();
-                if (o.material) o.material.dispose();
-            });
-        }
-        distantVessels = [];
-        for (var _nb = 0; _nb < navBuoys.length; _nb++) {
-            var _nbg = navBuoys[_nb].group;
-            if (_nbg) _nbg.traverse(function (o) {
-                if (o.geometry) o.geometry.dispose();
-                if (o.material) o.material.dispose();
-            });
-        }
-        navBuoys = [];
         navLights = [];
-        radarSweep = null;
         sprayPoints = null;
         sprayVelocities = [];
         _contactShadow = null;
@@ -5674,7 +5305,6 @@ var RollViewer = (function () {
 
         // 예측 선박/이력 정리
         shipGroupPred = null;
-        heelRefGroup = null;
         _predGhostMats = [];
         _predEdgeMats = [];
         _predGhostReady = false;

@@ -64,3 +64,21 @@ test('scaleWaves shrinks waves for long ships and keeps steepness', () => {
   assert.ok(Math.abs(s[0].Q * s[0].k * s[0].A - 0.9 * 0.0628 * 1.5) < 1e-9);
   assert.equal(waves[0].k, 0.0628);                    // 입력은 건드리지 않는다
 });
+
+test('foamAmount is zero on gentle seas', () => {
+  assert.equal(RP.foamAmount(0.5, 100), 0);
+});
+
+test('foamAmount saturates on steep seas', () => {
+  assert.equal(RP.foamAmount(8, 80), 1);
+});
+
+test('foamAmount is monotonic in height', () => {
+  let prev = -1;
+  for (let h = 0; h <= 10; h += 0.5) {
+    const f = RP.foamAmount(h, 100);
+    assert.ok(f >= prev && f >= 0 && f <= 1, `h=${h} f=${f}`);
+    prev = f;
+  }
+  assert.equal(RP.foamAmount(3, 0), 0);   // 파장 정보 없음 → 0
+});
