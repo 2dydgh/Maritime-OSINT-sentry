@@ -4463,12 +4463,8 @@ var RollViewer = (function () {
             // natural roll period, each successive wave reinforces the swing
             // instead of cancelling. Real ships see 2-4x amplitude at resonance.
             // Matches the panel's _resonanceRisk thresholds for visual consistency.
-            var resonanceMult = 1.0;
-            if (naturalRollPeriod && weather.wavePeriod) {
-                var dT = Math.abs(naturalRollPeriod - weather.wavePeriod);
-                if (dT < 1.0) resonanceMult = 3.5;        // 공진 위험
-                else if (dT < 2.5) resonanceMult = 1.8;   // 공진 주의
-            }
+            // 조우주기 기준 — 속력·침로를 바꾸면 흔들림도 실제로 달라진다(판정·상세 분석과 같은 입력)
+            var resonanceMult = RollPhysics.resonanceMultiplier(naturalRollPeriod, _currentEncounterT());
 
             // 조우각(encounter angle) — 피치 계산에 사용(롤은 아래 실제 빔 경사로 직접 구동).
             var encRel = ((weather.waveDirection || 0) - (baseHeading + (turnScenarioActive ? turnHeading : 0))) * Math.PI / 180;
@@ -4510,10 +4506,8 @@ var RollViewer = (function () {
                 if (Math.abs(turnHeel) < 7) turnHeel = turnDirection * 7;
             }
 
-            // Combined roll — cap to realistic max ~20°
-            var rawRoll = waveRoll * turnState.rollMultiplier + turnHeel;
-            if (rawRoll > 20) rawRoll = 20;
-            if (rawRoll < -20) rawRoll = -20;
+            // Combined roll — 상한 ±35°(위험 기준 25°가 실제로 나올 수 있게, 전복 연출은 별도)
+            var rawRoll = RollPhysics.clampRoll(waveRoll * turnState.rollMultiplier + turnHeel);
 
             // Pitch: longer period, smaller amplitude, deterministic noise.
             // 조우각상 정면·뒷파(|cos|=1)에서 피치 최대, 옆파에서 최소 — 롤과 상보적.
@@ -4797,14 +4791,11 @@ var RollViewer = (function () {
 
     // Encounter period Te = Tw / (1 − 2π·U·cos(μ)/(g·Tw)) — μ is the angle between
     // wave propagation and ship heading (0 = following seas, 180 = head seas).
-    function _encounterPeriod(waveT, speedKt, relAngleDeg) {
-        if (!waveT || waveT <= 0) return 0;
-        var U = speedKt * 0.5144;
-        var mu = relAngleDeg * Math.PI / 180;
-        var denom = 1 - (2 * Math.PI * U * Math.cos(mu)) / (9.81 * waveT);
-        // Ship riding the waves at their own speed — encounter period diverges
-        if (Math.abs(denom) < 0.02) return Infinity;
-        return Math.abs(waveT / denom);
+    // 지금 조건의 조우주기 — 물리 증폭·상세 공진 분석·판정이 모두 이 한 값을 쓴다.
+    function _currentEncounterT() {
+        var waveT = (weather && weather.wavePeriod) || 0;
+        var relAngle = ((weather && weather.waveDirection) || 0) - (baseHeading + (turnScenarioActive ? turnHeading : 0));
+        return RollPhysics.encounterPeriod(waveT, shipSpeed, relAngle);
     }
 
     var ANALYSIS_AXIS_MAX = 24; // seconds — full width of the period axis
@@ -4837,9 +4828,7 @@ var RollViewer = (function () {
         var teEl = document.getElementById('rv-an-te');
         if (!teEl) return;
 
-        var waveT = (weather && weather.wavePeriod) || 0;
-        var relAngle = ((weather && weather.waveDirection) || 0) - (baseHeading + (turnScenarioActive ? turnHeading : 0));
-        var te = _encounterPeriod(waveT, shipSpeed, relAngle);
+        var te = _currentEncounterT();
         var risk = _resonanceRisk(naturalRollPeriod, isFinite(te) ? te : 0);
         var margin = (isFinite(te) && te > 0) ? Math.abs(naturalRollPeriod - te) : null;
 
@@ -4893,7 +4882,7 @@ var RollViewer = (function () {
         // waves at (encounter period, depends on speed and heading)
         var naturalPeriod = _estimateRollPeriod(ship, typeKey);
         var wavePeriodObs = (_baseWeather && _baseWeather.wavePeriod) || 0;
-        var encounterT = _encounterPeriod(wavePeriodObs, shipSpeed, (_baseWeather && _baseWeather.waveDirection) || 0);
+        var encounterT = _currentEncounterT();
         var resonance = _resonanceRisk(naturalPeriod, isFinite(encounterT) ? encounterT : 0);
         var marginInit = (isFinite(encounterT) && encounterT > 0) ? Math.abs(naturalPeriod - encounterT) : null;
         var hdgVal = ship.heading !== undefined ? ship.heading + '°' : (ship.cog !== undefined ? parseFloat(ship.cog).toFixed(0) + '°' : '-');
