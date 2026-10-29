@@ -31,6 +31,7 @@
     --primary: #2f6fed;           /* admiralty navy — deeper than stock #3b82f6 */
     --primary-muted: rgba(47, 111, 237, 0.12);
     --primary-glow: rgba(47, 111, 237, 0.3);
+    --brand-sky: #4f86f7;         /* logo sky (light-bg) — floating primary actions, e.g. chat bubble */
     --secondary: #94a3b8;
 
     /* ── Chart-amber CAUTION — the signature. Complementary to the navy so
