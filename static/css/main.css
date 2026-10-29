@@ -6861,8 +6861,8 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── HUD: real-time coordinate bar (bottom-right) ── */
 .hazard-hud {
     position: absolute;
-    bottom: 14px;
-    left: 14px;   /* moved off the bottom-right — was overlapping the zoom buttons */
+    bottom: 24px;
+    left: 72px;   /* 채팅 버튼(left 12, 48px) 오른쪽 — 겹치지 않게 */
     z-index: 600;
     display: flex;
     align-items: center;
