@@ -180,6 +180,7 @@ document.addEventListener('DOMContentLoaded', function() {
         _syncOne('aircraft', '#aircraftFilter input[type="checkbox"]:not(.layer-master)', false);
         _syncOne('satellites', '#layer-sats', true);
         _syncOne('weather', '#wx-precipitation, #wx-wave-height, #wx-wind', true);
+        if (window.TopBar) TopBar.syncLayers();   // 켜진 레이어만 상단 통계 알약
     }
     window._syncLayerChips = _syncLayerChips;
 
@@ -427,10 +428,7 @@ async function loadHistoryWindow(centerDate, opts) {
     if (isLoadingWindow) return;
     isLoadingWindow = true;
 
-    if (!silent) {
-        setLoaderState('이력 데이터 로딩 중...', false);
-        document.getElementById('loading').style.display = 'flex';
-    }
+    if (!silent) TopBar.status('history', '이력 불러오는 중…', 'info');
 
     var windowStart = new Date(centerDate.getTime() - WINDOW_HALF_MS);
     var windowEnd = new Date(centerDate.getTime() + WINDOW_HALF_MS);
@@ -448,11 +446,8 @@ async function loadHistoryWindow(centerDate, opts) {
         if (!res.ok) {
             console.error('[HISTORY] Trajectory API error:', res.status);
             if (!silent) {
-                setLoaderState('이력 로딩 실패', true);
-                setTimeout(function() {
-                    document.getElementById('loading').style.display = 'none';
-                    setLoaderState('', false);
-                }, 2000);
+                TopBar.status('history', '이력 로딩 실패', 'danger');
+                setTimeout(function() { TopBar.status('history', null); }, 2000);
             }
             return;
         }
@@ -537,9 +532,7 @@ async function loadHistoryWindow(centerDate, opts) {
 
         animateCount(document.getElementById('total-ships'), shipCount.toLocaleString());
 
-        if (!silent) {
-            document.getElementById('loading').style.display = 'none';
-        }
+        if (!silent) TopBar.status('history', null);
         console.log('[HISTORY] Window loaded:', shipCount, 'ships');
 
         if (currentMapMode === '2d' && leafletMap) {
@@ -549,10 +542,9 @@ async function loadHistoryWindow(centerDate, opts) {
     } catch (err) {
         console.error('[HISTORY] Error loading window:', err);
         if (!silent) {
-            setLoaderState('이력 로딩 실패', true);
+            TopBar.status('history', '이력 로딩 실패', 'danger');
             setTimeout(function() {
-                document.getElementById('loading').style.display = 'none';
-                setLoaderState('', false);
+                TopBar.status('history', null);
                 setTimeMode('live');
             }, 2000);
         }

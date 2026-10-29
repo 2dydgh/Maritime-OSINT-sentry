@@ -737,6 +737,7 @@ function initWebSocket() {
         console.log("WebSocket connected!");
         _wsReconnectDelay = 300;       // reset backoff on successful open
         EventBus.emit('ws:status', 'connected');
+        TopBar.status('ws', null);
         var loadingText = document.getElementById('loading-text');
         if (loadingText) loadingText.textContent = 'AIS 데이터 수신 대기...';
         // 안전망: 어떤 이유로든 첫 payload 가 안 와도 8초 뒤 로딩창을 강제로 닫는다.
@@ -805,12 +806,8 @@ function initWebSocket() {
     ws.onclose = function() {
         console.log("WebSocket closed. Reconnecting in " + _wsReconnectDelay + "ms...");
         EventBus.emit('ws:status', 'connecting');
-        var loadingEl = document.getElementById('loading');
-        if (loadingEl) {
-            loadingEl.style.display = '';
-            var loadingText = document.getElementById('loading-text');
-            if (loadingText) loadingText.textContent = '재연결 중...';
-        }
+        // 세션 중 끊김은 화면을 덮지 않고 상단 알약으로 (첫 실행 장면 중이면 그 장면이 상태를 말한다)
+        if (!(typeof Intro !== 'undefined' && Intro.active())) TopBar.status('ws', '재연결 중…', 'caution');
         if (currentMapMode === '2d' && leafletMap) {
             Object.values(leafletShipMarkers).forEach(function(m) { m.setStyle({ opacity: 0.3, fillOpacity: 0.3 }); });
         }
@@ -873,12 +870,12 @@ EventBus.on('ships:updated', function(data) {
         // live: 정상 — 첫 데이터에서 로딩 종료. (다음 끊김 때 다시 narrate)
         window._feedNarrated = false;
         var isFirstLoad2d = Object.keys(leafletShipMarkers).length === 0 && currentMapMode === '2d';
-        if (isFirstLoad2d && loadingEl && loadingTextEl) {
-            loadingTextEl.textContent = '선박 데이터 렌더링 중...';
-            loadingEl.style.display = 'flex';
+        if (isFirstLoad2d) {
+            TopBar.status('render2d', '2D 지도 그리는 중…', 'info');
             requestAnimationFrame(function() {
                 setTimeout(function() {
                     updateShipsLayer(ships);
+                    TopBar.status('render2d', null);
                     if (loadingEl) loadingEl.style.display = 'none';
                 }, 0);
             });
@@ -1028,29 +1025,23 @@ function updateFeedBanner(status, snapshotTimeMs) {
     var appLayout = document.getElementById('app-layout');
     if (appLayout) appLayout.classList.toggle('feed-degraded', status !== 'live');
 
-    var el = document.getElementById('feedStatusBanner');
-    if (!el) return;
+    // 가로 배너 대신 상단 금색 알약 — 회복될 때까지 계속 떠 있다(닫기 없음)
     if (status === 'fallback') {
-        var when = '';
+        var stamp = '';
         if (snapshotTimeMs) {
             var kst = new Date(snapshotTimeMs + 9 * 60 * 60 * 1000);
             var nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
             var sameDay = kst.toISOString().substring(0, 10) === nowKst.toISOString().substring(0, 10);
             // 오늘 데이터면 시:분만, 며칠 지난 스냅샷이면 날짜까지 — 오래된 걸 오늘로 오해 방지.
-            var stamp = sameDay
+            stamp = sameDay
                 ? kst.toISOString().substring(11, 16)
-                : kst.toISOString().substring(0, 16).replace('T', ' ');
-            when = ' (' + stamp + ' KST 기준)';
+                : kst.toISOString().substring(5, 16).replace('T', ' ');
         }
-        el.classList.remove('feed-down');
-        el.textContent = '⚠ 라이브 AIS 끊김 · DB 최근 위치' + when + ' 고정 표시 중';
-        el.hidden = false;
+        TopBar.status('feed', '실시간 끊김 · ' + (stamp ? stamp + ' ' : '') + '스냅샷', 'caution');
     } else if (status === 'down') {
-        el.classList.add('feed-down');
-        el.textContent = '⚠ AIS 피드 대기 중 — 재연결 시도 중';
-        el.hidden = false;
+        TopBar.status('feed', 'AIS 피드 대기 중 · 재연결 시도', 'caution');
     } else {
-        el.hidden = true;  // live
+        TopBar.status('feed', null);  // live
     }
 }
 window.updateFeedBanner = updateFeedBanner;

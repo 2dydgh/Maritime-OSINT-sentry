@@ -543,20 +543,15 @@ function setMapMode(mode) {
 
         buildRegionTabs('2d');
 
-        // 로딩 표시 후 렌더링 — requestAnimationFrame으로 로딩 UI가 먼저 그려진 후 실행
-        var loadingEl = document.getElementById('loading');
-        var loadingTextEl = document.getElementById('loading-text');
-        if (loadingEl && loadingTextEl) {
-            loadingTextEl.textContent = '2D 지도 렌더링 중...';
-            loadingEl.style.display = 'flex';
-        }
+        // 상단 알약을 먼저 그린 뒤 렌더링 — requestAnimationFrame 으로 한 프레임 양보
+        TopBar.status('render2d', '2D 지도 그리는 중…', 'info');
         requestAnimationFrame(function() {
             setTimeout(function() {
                 if (typeof syncShipsToLeaflet === 'function') syncShipsToLeaflet();
                 if (typeof syncProximityToLeaflet === 'function') syncProximityToLeaflet();
                 if (typeof syncSatellitesToLeaflet === 'function') syncSatellitesToLeaflet();
                 if (typeof renderWeatherOverlays === 'function') renderWeatherOverlays();
-                if (loadingEl) loadingEl.style.display = 'none';
+                TopBar.status('render2d', null);
             }, 0);
         });
 

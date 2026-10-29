@@ -29,7 +29,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
 
     <!-- Application Styles -->
-    <link rel="stylesheet" href="css/main.css?v=302">
+    <link rel="stylesheet" href="css/main.css?v=303">
     <!-- ECharts for data visualization -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <!-- Three.js for 3D visualization -->
@@ -53,21 +53,21 @@
     <div id="app-layout">
     <!-- Top Header -->
     <header class="header-bar">
-        <div class="header-accent-line"></div>
         <div class="header-inner">
-            <div class="header-brand">
-                <div class="brand-icon" onclick="location.reload()" title="홈" style="cursor:pointer">M</div>
-                <span class="brand-name">MARITIME OSINT SENTRY</span>
-                <span class="brand-sub">| Strategic Dashboard</span>
+            <div class="header-brand" onclick="location.reload()" title="홈">
+                <span class="brand-mark" aria-hidden="true"></span>
+                <span class="brand-name">Maritime Sentry</span>
             </div>
+            <div class="tb-pills">
+                <span class="tb-pill" id="tbShips">선박<b>–</b></span>
+                <span class="tb-pill" id="tbAircraft" hidden>항공기<b>–</b></span>
+                <span class="tb-pill" id="tbSats" hidden>위성<b>–</b></span>
+            </div>
+            <div class="tb-status-box" id="tbStatus" role="status" aria-live="polite"></div>
             <div class="header-stats">
-                <div class="header-chip">
-                    <span id="headerUtcClock">--:--:-- KST</span>
-                </div>
-                <div class="header-chip">
-                    <div class="ws-led connected" id="headerWsLed"></div>
-                    <span id="headerLatency">--<span class="stat-card-unit">ms</span></span>
-                </div>
+                <div class="ws-led connected" id="headerWsLed"></div>
+                <span class="tb-latency" id="headerLatency">--<span class="stat-card-unit">ms</span></span>
+                <span id="headerUtcClock">--:--:-- KST</span>
             </div>
         </div>
     </header>
@@ -113,7 +113,6 @@
     <!-- Center Column (Map + Collision) -->
     <div id="centerColumn">
     <!-- 피드 상태 바: 지도 영역 상단 풀폭(왼쪽 레일은 덮지 않음). fallback/down 일 때만 표시 -->
-    <div id="feedStatusBanner" class="feed-banner" hidden></div>
     <div id="mapRow">
     <div id="mapArea">
         <div id="cesiumContainer"></div>
@@ -579,6 +578,7 @@
     <!-- Application Scripts (load order matters) -->
     <script src="js/event-bus.js?v=1"></script>
     <script src="js/data-service.js?v=1"></script>
+    <script src="js/top-bar.js?v=1"></script>
     <script src="js/sparkline.js?v=5"></script>
     <script src="js/layout-manager.js?v=12"></script>
     <script src="js/model-registry.js?v=13"></script>
@@ -592,16 +592,16 @@
     <script src="js/app.js?v=8"></script>
     <script src="js/map-cesium.js?v=7"></script>
     <script src="js/ship-models-3d.js?v=2"></script>
-    <script src="js/map-leaflet.js?v=39"></script>
+    <script src="js/map-leaflet.js?v=40"></script>
     <script src="js/weather-overlay.js?v=8"></script>
-    <script src="js/satellite.js?v=8"></script>
+    <script src="js/satellite.js?v=9"></script>
     <script src="js/proximity.js?v=10"></script>
     <script src="js/ship-marker-style.js?v=1"></script>
     <script src="js/risk-display.js?v=1"></script>
     <script src="js/collision.js?v=20"></script>
     <script src="js/risk-overlay.js?v=1"></script>
-    <script src="js/websocket.js?v=31"></script>
-    <script src="js/ui-controls.js?v=34"></script>
+    <script src="js/websocket.js?v=32"></script>
+    <script src="js/ui-controls.js?v=35"></script>
     <script src="js/charts.js?v=6"></script>
     <script src="js/chat.js?v=11"></script>
     <script>
