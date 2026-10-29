@@ -738,15 +738,7 @@ function initWebSocket() {
         _wsReconnectDelay = 300;       // reset backoff on successful open
         EventBus.emit('ws:status', 'connected');
         TopBar.status('ws', null);
-        var loadingText = document.getElementById('loading-text');
-        if (loadingText) loadingText.textContent = 'AIS 데이터 수신 대기...';
-        // 안전망: 어떤 이유로든 첫 payload 가 안 와도 8초 뒤 로딩창을 강제로 닫는다.
-        if (!window._loadingSafetyTimer) {
-            window._loadingSafetyTimer = setTimeout(function() {
-                var l = document.getElementById('loading');
-                if (l && l.style.display !== 'none') l.style.display = 'none';
-            }, 8000);
-        }
+        if (Intro.active()) Intro.setStatus('AIS 데이터 수신 대기');
     };
 
     ws.onmessage = function(event) {
@@ -841,50 +833,30 @@ setInterval(function() {
 
 EventBus.on('ships:updated', function(data) {
     var ships = data.ships;
-
-    // Loading overlay handling
-    var loadingEl = document.getElementById('loading');
-    var loadingTextEl = document.getElementById('loading-text');
     var feedStatus = window._lastFeedStatus || 'live';
+    TopBar.status('waiting', null);   // 데이터가 왔다
 
-    if (feedStatus === 'fallback' || feedStatus === 'down') {
-        // 끊김: 로딩창이 "라이브 신호 없음 → 대체"를 한 박자 narrate 한 뒤 닫힘.
-        // (startup 처럼 로딩창이 떠 있을 때만. 세션 중 끊김은 배너가 담당.)
-        var loadingVisible = loadingEl && loadingEl.style.display !== 'none';
-        if (loadingVisible && !window._feedNarrated) {
-            window._feedNarrated = true;
-            if (loadingTextEl) {
-                loadingTextEl.textContent = (feedStatus === 'fallback')
-                    ? '라이브 AIS 신호 없음 · DB 최근 위치 불러오는 중...'
-                    : '라이브 AIS 신호 없음 · 재연결 대기 중...';
-            }
-            updateShipsLayer(ships);
-            // narration 을 읽을 시간을 준 뒤 닫음 (선박은 이미 아래에 렌더됨).
-            // 1.1초는 너무 짧아 못 읽는다는 피드백 → 2.8초로.
-            setTimeout(function() { if (loadingEl) loadingEl.style.display = 'none'; }, 2800);
-        } else {
-            if (loadingVisible) loadingEl.style.display = 'none';
-            updateShipsLayer(ships);
-        }
+    // 첫 실행 장면: 상태 줄을 바꾸고 착지. 끊김(스냅샷·대기)이면 읽을 시간을 준다
+    // (예전 피드백: 1.1초는 못 읽음 → 2.8초). 착지 뒤엔 상단 알약이 계속 말한다.
+    if (Intro.active()) {
+        Intro.setStatus(Intro.statusText('received', {
+            count: ships.length, feedStatus: feedStatus, snapshotMs: window._lastSnapshotTimeMs
+        }));
+        if (feedStatus === 'live') Intro.finish();
+        else setTimeout(Intro.finish, 2800);
+    }
+
+    var isFirstLoad2d = Object.keys(leafletShipMarkers).length === 0 && currentMapMode === '2d';
+    if (isFirstLoad2d) {
+        TopBar.status('render2d', '2D 지도 그리는 중…', 'info');
+        requestAnimationFrame(function() {
+            setTimeout(function() {
+                updateShipsLayer(ships);
+                TopBar.status('render2d', null);
+            }, 0);
+        });
     } else {
-        // live: 정상 — 첫 데이터에서 로딩 종료. (다음 끊김 때 다시 narrate)
-        window._feedNarrated = false;
-        var isFirstLoad2d = Object.keys(leafletShipMarkers).length === 0 && currentMapMode === '2d';
-        if (isFirstLoad2d) {
-            TopBar.status('render2d', '2D 지도 그리는 중…', 'info');
-            requestAnimationFrame(function() {
-                setTimeout(function() {
-                    updateShipsLayer(ships);
-                    TopBar.status('render2d', null);
-                    if (loadingEl) loadingEl.style.display = 'none';
-                }, 0);
-            });
-        } else {
-            if (loadingEl && loadingEl.style.display !== 'none') {
-                loadingEl.style.display = 'none';
-            }
-            updateShipsLayer(ships);
-        }
+        updateShipsLayer(ships);
     }
 
     // Ship type distribution chart

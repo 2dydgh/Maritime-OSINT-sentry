@@ -2861,205 +2861,93 @@ body {
     letter-spacing: 0.3px;
 }
 
-/* ══ Loading — AIS Acquisition Scope (restrained) ══
-   The loader IS the instrument: a radar PPI quietly sweeping for vessels before
-   the live globe takes over. Blue beam (not radar-green) keeps it in the
-   admiralty palette. One slow sweep — no blinking contacts, no scan bar — so it
-   reads as calm acquisition. --loader-accent flips red on .is-error. */
-#loading {
-    /* Bright azure — on-brand blue family (matches map markers), but luminous
-       enough to read as a radar sweep on the near-black scope (pure --primary
-       navy would go muddy on this dark a background). */
-    --loader-accent: var(--primary);  /* unified with the single brand admiralty blue */
+/* ══ 첫 실행 장면 (intro.js, spec §4) ══
+   배경은 실제 글로브. 지구 아래 워드마크 + 상태 한 줄만, 착지하면 사라진다. */
+#loading.intro-mark {
     position: fixed;
-    top: 50%;
-    left: 50%;
-    z-index: 9999;
-    transform: translate(-50%, -50%);
-    padding: 22px 28px 20px;
-    display: flex;
-    flex-direction: column;
+    left: 0;
+    right: 0;
+    bottom: 9vh;
+    z-index: 2000;
+    text-align: center;
+    pointer-events: none;
+    color: #fff;
+    transition: opacity 260ms ease, translate var(--dur-exit) var(--ease-exit);
+}
+#loading.intro-mark.gone {
+    opacity: 0;
+    translate: 0 10px;
+}
+.intro-word {
+    font: 600 22px/1.2 var(--font-ui);
+    letter-spacing: -0.02em;
+}
+.intro-status {
+    margin-top: 8px;
+    display: inline-flex;
     align-items: center;
-    gap: 16px;
-    /* Flat panel — the scope is the only thing that glows (was a double glow +
-       layered gradients that read as "trying too hard"). */
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 12px;
-    box-shadow: 0 14px 44px rgba(0, 0, 0, 0.55);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    animation: ld-enter 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+    gap: 8px;
+    font: 500 13px var(--font-ui);
+    color: rgba(235, 240, 250, 0.62);
 }
-
-@keyframes ld-enter {
-    from { opacity: 0; transform: translate(-50%, -46%) scale(0.96); }
-    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-}
-
-/* ── Radar scope ── */
-.ld-scope {
-    position: relative;
-    width: 104px;
-    height: 104px;
-    border-radius: 50%;
-    background:
-        radial-gradient(circle at 50% 50%, rgba(47, 111, 237, 0.08), transparent 62%),
-        var(--ocean-depth);
-    box-shadow: inset 0 0 0 1px var(--panel-border), inset 0 0 28px rgba(0, 0, 0, 0.6);
-    overflow: hidden;
-}
-
-.ld-ring {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    border: 1px solid var(--depth-contour);
-    border-radius: 50%;
-}
-.ld-ring-1 { width: 33%;  height: 33%; }
-.ld-ring-2 { width: 64%;  height: 64%; }
-.ld-ring-3 { width: 95%;  height: 95%; border-color: var(--panel-border); }
-
-.ld-cross {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    background: var(--depth-contour);
-}
-.ld-cross-v { width: 1px;  height: 95%; transform: translate(-50%, -50%); }
-.ld-cross-h { width: 95%;  height: 1px; transform: translate(-50%, -50%); }
-
-/* Rotating sweep — conic phosphor trail trailing the leading beam edge */
-.ld-sweep {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: conic-gradient(
-        from 0deg,
-        transparent 0deg,
-        transparent 290deg,
-        color-mix(in srgb, var(--loader-accent) 22%, transparent) 336deg,
-        color-mix(in srgb, var(--loader-accent) 55%, transparent) 356deg,
-        var(--loader-accent) 360deg
-    );
-    -webkit-mask: radial-gradient(circle at 50% 50%, transparent 5%, #000 6%);
-    mask: radial-gradient(circle at 50% 50%, transparent 5%, #000 6%);
-    animation: ld-sweep 4s linear 3;
-}
-@keyframes ld-sweep { to { transform: rotate(360deg); } }
-
-.ld-core {
-    position: absolute;
-    top: 50%;
-    left: 50%;
+.intro-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    transform: translate(-50%, -50%);
-    background: var(--loader-accent);
-    box-shadow: 0 0 10px var(--loader-accent);
+    background: rgba(235, 240, 250, 0.62);
 }
+#loading.is-error .intro-status,
+#loading.is-error .intro-dot { color: #ffd5d5; background-color: transparent; }
+#loading.is-error .intro-dot { background: var(--sev-danger); }
 
-/* ── Readout ── */
-.ld-readout {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 9px;
-    text-align: center;
-}
-.ld-eyebrow {
-    font-family: var(--font-display);  /* a label, not a numeric readout — display, not data/mono */
-    font-size: 0.66rem;
-    font-weight: 600;
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
-    color: var(--loader-accent);
-}
-
-#loading #loading-text {
-    font-family: var(--font-body);
-    font-size: 0.88rem;
-    font-weight: 500;
-    letter-spacing: 0.01em;
-    color: var(--text-sub);
-}
-
-/* ── Error state — scope goes red and stops sweeping ── */
-#loading.is-error {
-    --loader-accent: var(--sev-danger);
-    border-color: var(--sev-danger-glow);
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55), 0 0 40px var(--sev-danger-glow);
-}
-#loading.is-error .ld-sweep { animation-play-state: paused; }
-
-@media (prefers-reduced-motion: reduce) {
-    #loading { animation: none; }
-    .ld-sweep { animation: none; opacity: 0.5; }
-}
-
-/* ── Minimal variant — a single sonar-ping ripple. One quiet, modern motion;
-   still themed (AIS/sonar transponder) rather than a generic spinner. ── */
-#loading.ld-minimal {
-    padding: 24px 30px 20px;
-    gap: 13px;
-}
-
-.ld-ping {
-    position: relative;
-    width: 60px;
-    height: 60px;
-    display: grid;
-    place-items: center;
-}
-
-.ld-ping-core {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--loader-accent);
-    box-shadow: 0 0 10px var(--loader-accent);
-}
-
-.ld-ping-wave {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    border: 1.5px solid var(--loader-accent);
+/* 첫 장면 동안 크롬은 숨고, 착지하면 상단 바 → 레일 → 지도 컨트롤 → 하단 순서로 올라온다.
+   intro-reveal 은 올라오는 동안만 붙는다 — 각 요소의 평소 transition 과 섞이지 않게. */
+body.intro .header-bar,
+body.intro #leftSidebar,
+body.intro #mapTopBar,
+body.intro #mapModeToggle,
+body.intro #layerChips,
+body.intro #mapNavControls,
+body.intro #bottomBar,
+body.intro .chat-bubble,
+body.intro .map-attrib {
     opacity: 0;
-    animation: ld-ping 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) 3;
+    translate: 0 var(--rise);
+    pointer-events: none;
 }
-.ld-ping-wave:nth-child(2) { animation-delay: 1.2s; }
+body.intro-reveal .header-bar,
+body.intro-reveal #leftSidebar,
+body.intro-reveal #mapTopBar,
+body.intro-reveal #mapModeToggle,
+body.intro-reveal #layerChips,
+body.intro-reveal #mapNavControls,
+body.intro-reveal #bottomBar,
+body.intro-reveal .chat-bubble,
+body.intro-reveal .map-attrib {
+    transition: opacity var(--dur-enter) var(--ease-spring), translate var(--dur-enter) var(--ease-spring);
+}
+body.intro-reveal #leftSidebar { transition-delay: calc(var(--stagger) * 1); }
+body.intro-reveal #mapTopBar,
+body.intro-reveal #mapModeToggle,
+body.intro-reveal #layerChips,
+body.intro-reveal #mapNavControls { transition-delay: calc(var(--stagger) * 2); }
+body.intro-reveal #bottomBar,
+body.intro-reveal .chat-bubble,
+body.intro-reveal .map-attrib { transition-delay: calc(var(--stagger) * 3); }
 
-@keyframes ld-ping {
-    0%   { transform: scale(0.18); opacity: 0; }
-    15%  { opacity: 0.7; }
-    100% { transform: scale(1); opacity: 0; }
-}
+/* 검색은 라이브 지도용 — 전용 화면(항로·횡요각)에선 숨긴다 */
+body.dedicated-open #mapSearchWrap { display: none; }
 
-@media (prefers-reduced-motion: reduce) {
-    .ld-ping-wave { animation: none; opacity: 0.22; }
-    .ld-ping-wave:nth-child(2) { transform: scale(0.55); }
-}
-
-/* Horizontal/compact variant — ping on the left, readout on the right (toast
-   card style). Add/remove the .ld-row class to flip between this and vertical. */
-#loading.ld-row {
-    flex-direction: row;
-    align-items: center;
-    gap: 16px;
-    padding: 16px 22px;
-}
-#loading.ld-row .ld-ping {
-    width: 44px;
-    height: 44px;
-}
-#loading.ld-row .ld-readout {
-    align-items: flex-start;
-    text-align: left;
-    gap: 5px;
+/* 지도 출처 — Cesium 크레딧을 숨기는 대신 */
+.map-attrib {
+    position: absolute;
+    right: 64px;
+    bottom: 16px;
+    z-index: 90;
+    font: 400 11px var(--font-ui);
+    color: rgba(235, 240, 250, 0.6);
+    pointer-events: none;
+    white-space: nowrap;
 }
 
 /* Cesium UI Overrides */
@@ -4164,11 +4052,6 @@ body {
     pointer-events: auto;
 }
 
-#mapTopBar #mapSearchWrap {
-    order: -1;
-    margin-left: 0;
-    margin-right: auto;
-}
 
 #mapTopBar #regionTabs {
     position: static;
@@ -4419,25 +4302,23 @@ body {
 /* ── Map Search ── */
 #mapSearchWrap {
     /* Shared map-control glass (see --map-glass-* tokens) */
-    background: var(--map-glass-bg);
-    border: 1px solid var(--map-glass-border);
-    box-shadow: var(--map-glass-shadow);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 10px;
     padding: 0 12px;
     display: flex;
     align-items: center;
     gap: 8px;
-    backdrop-filter: blur(8px);
-    width: 280px;
-    height: 36px;
+    width: 300px;
+    height: 32px;
     box-sizing: border-box;
-    transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+    transition: border-color var(--dur-micro), background var(--dur-micro);
+    flex-shrink: 0;
 }
 
 #mapSearchWrap:focus-within {
-    border-color: rgba(47, 111, 237, 0.5);
-    box-shadow: 0 0 8px rgba(47, 111, 237, 0.15);
-    background: rgba(12, 18, 28, 0.94);
+    border-color: rgba(91, 140, 255, 0.5);
+    background: rgba(255, 255, 255, 0.09);
 }
 
 #mapSearchIcon {
@@ -4452,8 +4333,8 @@ body {
     border: none;
     outline: none;
     color: var(--text-main);
-    font-family: var(--font-body);
-    font-size: 0.75rem;
+    font-family: var(--font-ui);
+    font-size: 13px;
     width: 100%;
     padding: 0;
 }

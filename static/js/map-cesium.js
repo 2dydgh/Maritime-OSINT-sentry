@@ -213,7 +213,22 @@ document.addEventListener('keydown', function(e) {
 var scene = viewer.scene;
 var globe = viewer.scene.globe;
 
-globe.enableLighting = false;
+// 낮밤 — 실제 태양 위치. Cesium 기본 페이드 거리 덕에 1만km 안(작업 시점)은 언제나 밝다.
+globe.enableLighting = true;
+globe.dynamicAtmosphereLighting = true;
+globe.dynamicAtmosphereLightingFromSun = true;
+globe.showGroundAtmosphere = true;
+
+// 밤 쪽에만 보이는 도시 불빛 (NASA GIBS VIIRS Black Marble, 키 불필요)
+var nightLightsLayer = viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({
+    url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png',
+    maximumLevel: 8
+}));
+nightLightsLayer.dayAlpha = 0.0;
+nightLightsLayer.nightAlpha = 1.0;
+
+// requestRenderMode 에선 시간만 흐르면 다시 그리지 않는다 — 해 위치를 1분마다 반영
+setInterval(function() { viewer.scene.requestRender(); }, 60000);
 
 var now = Cesium.JulianDate.now();
 viewer.clock.currentTime = now;
@@ -406,12 +421,7 @@ document.querySelectorAll('.region-item').forEach(function(item) {
     });
 });
 
-// Default view — Korea waters / East Asia
-viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(127.5, 34.0, 2600000.0),
-    duration: 2.0,
-    easingFunction: Cesium.EasingFunction.QUADRATIC_IN_OUT
-});
+// 기본 시점(127.5°E·34.0°N·2,600km)으로의 진입은 첫 실행 장면(intro.js)이 맡는다
 
 // ── Initialize shared data sources ──
 satDataSource = new Cesium.CustomDataSource('Satellites');

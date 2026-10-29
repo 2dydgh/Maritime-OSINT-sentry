@@ -253,6 +253,7 @@ var LayoutManager = (function() {
         var modeToggle = document.getElementById('mapModeToggle');
         var layerChips = document.getElementById('layerChips');
 
+        document.body.classList.toggle('dedicated-open', !!panel);
         if (panel) {
             var target = document.getElementById('dedicated-' + panel);
             if (target) target.classList.add('active');

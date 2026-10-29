@@ -1,15 +1,5 @@
 // ── Maritime OSINT Sentry — UI Controls ──
 
-// ── Loader (AIS Acquisition Scope) ──
-// Updates the readout text + error styling without clobbering the radar markup.
-function setLoaderState(text, isError) {
-    var el = document.getElementById('loading');
-    if (!el) return;
-    el.classList.toggle('is-error', !!isError);
-    var t = document.getElementById('loading-text');
-    if (t && typeof text === 'string') t.textContent = text;
-}
-
 // ── Header KST Clock ──
 function updateHeaderClock() {
     var el = document.getElementById('headerUtcClock');
@@ -751,14 +741,14 @@ if (tcbBtnHistory) tcbBtnHistory.addEventListener('click', function() { setTimeM
 
 // Initialize: Start live clock sync
 liveClockIntervalId = setInterval(function() {
-    if (timeMode === 'live') {
+    if (timeMode === 'live' && !Intro.active()) {   // 첫 장면이 흘리는 시계를 덮어쓰지 않는다
         viewer.clock.currentTime = Cesium.JulianDate.now();
     }
 }, 1000);
 
 // ── fetchData ──
 async function fetchData() {
-    document.getElementById('loading').style.display = 'flex';
+    Intro.start();
     try {
         var restrictedAreas = await Cesium.GeoJsonDataSource.load('/api/v1/restricted-areas', {
             stroke: Cesium.Color.RED,
@@ -934,10 +924,9 @@ async function fetchData() {
 
     } catch (error) {
         console.error("Error fetching map data:", error);
-        setLoaderState('\uC2DC\uC2A4\uD15C \uC624\uB958', true);
+        Intro.setStatus('시스템 오류', true);
     }
-    // On success the loader stays up until the first ships render (the
-    // 'ships:updated' handler in websocket.js hides it); on error it stays red.
+    // 성공하면 첫 실행 장면은 첫 선박 데이터('ships:updated')에서 착지한다. 오류면 빨간 상태로 남는다.
 }
 
 fetchData();
