@@ -38,3 +38,29 @@ test('clampRoll caps at ±35', () => {
   assert.equal(RP.clampRoll(-50), -35);
   assert.equal(RP.clampRoll(12.5), 12.5);
 });
+
+test('shipDims uses valid AIS dims', () => {
+  assert.deepEqual(RP.shipDims({ length: 225, beam: 32 }, 'cargo'), { lengthM: 225, beamM: 32 });
+});
+
+test('shipDims falls back on bad AIS dims', () => {
+  for (const ship of [{ length: 0, beam: 0 }, { length: 1, beam: 10 }, { length: null }, { length: 40, beam: 60 }, {}]) {
+    assert.deepEqual(RP.shipDims(ship, 'fishing'), { lengthM: 24, beamM: 7 }, JSON.stringify(ship));
+  }
+  assert.deepEqual(RP.shipDims({}, 'unknown-type'), { lengthM: 60, beamM: 12 });   // other
+});
+
+test('sceneScale is length over 30', () => {
+  assert.equal(RP.sceneScale(30), 1);
+  assert.equal(RP.sceneScale(225), 7.5);
+});
+
+test('scaleWaves shrinks waves for long ships and keeps steepness', () => {
+  const waves = [{ k: 0.0628, A: 1.5, omega: 0.785, Q: 0.9, dirX: 1, dirY: 0 }];
+  const s = RP.scaleWaves(waves, 7.5);                 // 225 m 배 → 정규화 길이 30 에 맞춰 파도를 1/7.5 로
+  assert.ok(Math.abs(s[0].k - 0.0628 * 7.5) < 1e-9);
+  assert.ok(Math.abs(s[0].A - 1.5 / 7.5) < 1e-9);
+  assert.equal(s[0].omega, 0.785);                     // 시간은 그대로
+  assert.ok(Math.abs(s[0].Q * s[0].k * s[0].A - 0.9 * 0.0628 * 1.5) < 1e-9);
+  assert.equal(waves[0].k, 0.0628);                    // 입력은 건드리지 않는다
+});

@@ -29,11 +29,43 @@
 
   function clampRoll(deg) { return Math.max(-MAX_ROLL_DEG, Math.min(MAX_ROLL_DEG, deg)); }
 
+  // 선종별 대표 치수(m) — AIS 길이·폭이 없거나 말이 안 될 때. 설계자 선택 대표값.
+  var TYPE_DIMS = {
+    cargo: [190, 32], tanker: [250, 44], passenger: [180, 30], fishing: [24, 7],
+    military: [140, 17], tug: [30, 10], other: [60, 12]
+  };
+
+  function shipDims(ship, typeKey) {
+    var L = parseFloat(ship && ship.length), B = parseFloat(ship && ship.beam);
+    if (L >= 10 && L <= 450 && B >= 3 && B <= 70 && B < L) return { lengthM: L, beamM: B };
+    var d = TYPE_DIMS[typeKey] || TYPE_DIMS.other;
+    return { lengthM: d[0], beamM: d[1] };
+  }
+
+  // 지금 장면 조정값(카메라·안개·항적·물보라)의 기준 선체 길이는 30 단위 — 실제 길이에 맞춰 곱한다.
+  function sceneScale(lengthM) { return lengthM / 30; }
+
+  // 실제 축척: 배는 장면에서 늘 30 단위로 정규화하고, 파도(m)를 배 길이에 맞춰 줄이거나 키운다.
+  // 그러면 카메라·안개·항적 같은 조정값은 그대로 두고 배와 파도의 비율만 실제가 된다.
+  // (파장·진폭을 1/s 로 → k×s, A÷s. Q·k·A 와 시간 ω 는 그대로.)
+  function scaleWaves(waves, s) {
+    return waves.map(function (w) {
+      var o = {}; for (var key in w) o[key] = w[key];
+      o.k = w.k * s;
+      o.A = w.A / s;
+      return o;
+    });
+  }
+
   var api = {
     MAX_ROLL_DEG: MAX_ROLL_DEG,
     encounterPeriod: encounterPeriod,
     resonanceMultiplier: resonanceMultiplier,
-    clampRoll: clampRoll
+    clampRoll: clampRoll,
+    TYPE_DIMS: TYPE_DIMS,
+    shipDims: shipDims,
+    sceneScale: sceneScale,
+    scaleWaves: scaleWaves
   };
 
   if (typeof module !== 'undefined' && module.exports) {

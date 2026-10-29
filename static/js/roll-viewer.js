@@ -69,6 +69,8 @@ var RollViewer = (function () {
     var shipType = 'other';
     var rollParams = null;
     var naturalRollPeriod = null;  // beam/GM-derived ship roll period — drives resonance amplification
+    var _sceneScale = 1;           // 배 실제 길이(m) / 30 — 장면은 배를 30 단위로 두고 파도를 이만큼 줄인다(실제 축척)
+    var SHIP_SCENE_LEN = 30;       // 정규화한 선체 길이(장면 단위)
     var sogSignalLost = false;
 
     var sprayPoints = null;
@@ -404,6 +406,7 @@ var RollViewer = (function () {
         shipType = getShipTypeKey(ship);
         rollParams = ROLL_PARAMS[shipType] || ROLL_PARAMS['other'];
         naturalRollPeriod = _estimateRollPeriod(ship, shipType);
+        _sceneScale = RollPhysics.sceneScale(RollPhysics.shipDims(ship, shipType).lengthM);
 
         // Set ship speed from SOG, capped to realistic range (max 30kt for most ships)
         var rawSog = parseFloat(ship.sog);
@@ -3220,7 +3223,7 @@ var RollViewer = (function () {
         // ── Gerstner displacement injection ──
         // Reuse THREE.Water's reflection/refraction; patch its vertex shader to
         // displace vertices. Ship heave samples the same wave field (heightAt).
-        _waves = (window.Gerstner) ? Gerstner.buildWaves(_visualWeather()) : [];
+        _waves = _buildWaves();
         _waterPatched = false;
         if (window.Gerstner) {
             try {
@@ -3452,6 +3455,19 @@ var RollViewer = (function () {
         addHullIdentity(THREE, type);
     }
 
+    // 파도(m)를 배 길이에 맞춘 장면 축척으로 — 큰 배일수록 같은 파도가 상대적으로 작다
+    function _buildWaves() {
+        return window.Gerstner ? RollPhysics.scaleWaves(Gerstner.buildWaves(_visualWeather()), _sceneScale) : [];
+    }
+
+    // 코드 모형마다 원래 길이가 달라(어선 ~16, 유조선 ~32) — 선체 길이를 SHIP_SCENE_LEN 으로 맞춘다
+    function _normalizeShipLength(group) {
+        var THREE = window.THREE;
+        var box = new THREE.Box3().setFromObject(group);
+        var len = box.max.x - box.min.x;
+        if (len > 0 && isFinite(len)) group.scale.setScalar(SHIP_SCENE_LEN / len);
+    }
+
     // ── buildShip(type) — GLTF model with code-based fallback ──
     function buildShip(type) {
         var THREE = window.THREE;
@@ -3467,6 +3483,7 @@ var RollViewer = (function () {
 
         // Always build code model first (shown while GLTF loads)
         buildCodeShip(type, color);
+        _normalizeShipLength(shipGroup);
 
         // Attempt GLTF load
         if (useGltfModels) {
@@ -4480,7 +4497,7 @@ var RollViewer = (function () {
             var ROLL_GAIN = 2.4;   // 수면 경사(rad→deg)를 현실적 롤 진폭으로 키우는 게인 — 시각 튜닝값
             var waveRoll;
             if (window.Gerstner && _waves.length) {
-                var _rbL = 10;                                          // 빔 샘플 거리(좌우현 m)
+                var _rbL = SHIP_SCENE_LEN / 3;                          // 빔 샘플 거리 — 길이의 1/3(기존 보정값 유지)
                 var _rbx = -Math.sin(headingRad), _rby = Math.cos(headingRad);
                 var _hPort = Gerstner.heightAt(_waves, _rbL * _rbx, _rbL * _rby, simWaveTime);
                 var _hStbd = Gerstner.heightAt(_waves, -_rbL * _rbx, -_rbL * _rby, simWaveTime);
@@ -4519,7 +4536,7 @@ var RollViewer = (function () {
             var rawPitch;
             var _bowCrest = 0;   // 뱃머리 지점의 파고(>0이면 마루) — 슬램 스프레이 트리거용
             if (window.Gerstner && _waves.length) {
-                var _hl = 16;                                   // 선체 앞뒤 절반 길이(샘플 거리)
+                var _hl = SHIP_SCENE_LEN / 2;                   // 선체 앞뒤 절반 길이(샘플 거리, 정규화 길이 기준)
                 var _fx = Math.cos(headingRad), _fy = Math.sin(headingRad);  // fore-aft (plane-local)
                 var _hBow = Gerstner.heightAt(_waves, _hl * _fx, _hl * _fy, simWaveTime);
                 var _hStern = Gerstner.heightAt(_waves, -_hl * _fx, -_hl * _fy, simWaveTime);
@@ -5738,7 +5755,7 @@ var RollViewer = (function () {
             shipSpeed = Math.max(0, Math.min(35, params.shipSpeed));
         }
         _refreshWeatherDisplay();
-        if (window.Gerstner) { _waves = Gerstner.buildWaves(_visualWeather()); _applyWavesToWater(); }
+        if (window.Gerstner) { _waves = _buildWaves(); _applyWavesToWater(); }
         return true;
     }
 
@@ -5749,7 +5766,7 @@ var RollViewer = (function () {
         if (_baseShipSpeed !== null) shipSpeed = _baseShipSpeed;
         Object.assign(weather, _baseWeather);
         _refreshWeatherDisplay();
-        if (window.Gerstner) { _waves = Gerstner.buildWaves(_visualWeather()); _applyWavesToWater(); }
+        if (window.Gerstner) { _waves = _buildWaves(); _applyWavesToWater(); }
         return true;
     }
 
