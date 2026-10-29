@@ -63,6 +63,22 @@
     return { level: level, settling: settling, reasons: reasons, stats: st };
   }
 
+  // 판정 카드 문구 — 표본이 모자라고(settling) 걸린 조건도 없으면 '판정 중'(중립). 공진은 표본 없이도 바로 단계를 낸다.
+  // 잠정 기준은 늘 밝힌다.
+  var LEVEL_KO = { safe: '안전', caution: '주의', danger: '위험', pending: '판정 중' };
+  function describe(r, marginS) {
+    var T = THRESHOLDS, st = r.stats, span = Math.round(st.spanS);
+    var basis = '잠정 기준(주의 ' + T.cautionMaxDeg + '° / 위험 ' + T.dangerMaxDeg + '°)';
+    var pending = r.settling && !r.reasons.length;
+    var level = pending ? 'pending' : r.level;
+    var reason = r.reasons[0] || (pending ? '조건 반영 중…'
+      : '잠정 기준 안' + (typeof marginS === 'number' && isFinite(marginS) ? ' · 공진 여유 ' + marginS.toFixed(1) + '초' : ''));
+    var sub = r.settling
+      ? (pending ? '최근 ' + T.minSpanS + '초를 모은 뒤 판정 · ' : '조건 반영 중… · ') + basis
+      : '최근 ' + span + '초 RMS ' + st.rms.toFixed(1) + '° · ' + basis;
+    return { level: level, pill: LEVEL_KO[level], reason: reason, sub: sub, max: '최근 ' + span + '초 최대 ' + st.maxAbs.toFixed(1) + '°' };
+  }
+
   // 판정 카드 흐름선 — SVG polyline points. 가로 = 최근 windowS초(오른쪽 끝 = 지금), 세로 = ±maxDeg(위 = +).
   // 픽셀 열마다 그 열의 마지막 표본 하나만 남긴다(10 Hz × 90초 → 카드 폭만큼).
   function sparkPoints(win, width, height, maxDeg) {
@@ -84,7 +100,7 @@
 
   var api = {
     THRESHOLDS: THRESHOLDS, createWindow: createWindow, push: push, reset: reset,
-    stats: stats, judge: judge, sparkPoints: sparkPoints
+    stats: stats, judge: judge, describe: describe, sparkPoints: sparkPoints
   };
 
   if (typeof module !== 'undefined' && module.exports) {

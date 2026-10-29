@@ -7101,6 +7101,8 @@ body.panel-open #layerChips {
     transition: background var(--dur-enter) var(--ease-spring), color var(--dur-enter) var(--ease-spring);
 }
 .rv-v-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--rv-safe); }
+.rv-verdict[data-level="pending"] .rv-v-pill { color: var(--rv-ink2); background: rgba(255, 255, 255, .08); }
+.rv-verdict[data-level="pending"] .rv-v-pill i { background: var(--rv-ink3); }
 .rv-verdict[data-level="caution"] .rv-v-pill { color: #f3dcae; background: rgba(217, 164, 65, .22); }
 .rv-verdict[data-level="caution"] .rv-v-pill i { background: var(--sev-caution); }
 .rv-verdict[data-level="danger"] .rv-v-pill { color: #ffd5d5; background: rgba(var(--sev-danger-rgb), .28); }
@@ -7169,10 +7171,10 @@ body.panel-open #layerChips {
 .rv-reso[data-level="danger"] .rv-reso-t b { color: var(--sev-danger); }
 .rv-reso-bar {
     position: relative; margin-top: 8px; height: 6px; border-radius: 3px;
-    background: linear-gradient(90deg, rgba(var(--sev-danger-rgb), .55) 0 18.2%, rgba(217, 164, 65, .45) 18.2% 45.5%, rgba(255, 255, 255, .10) 45.5% 100%);
+    background: linear-gradient(90deg, rgba(var(--sev-danger-rgb), .55) 0 var(--rv-reso-d), rgba(217, 164, 65, .45) var(--rv-reso-d) var(--rv-reso-c), rgba(255, 255, 255, .10) var(--rv-reso-c) 100%);
 }
 .rv-reso-bar i { position: absolute; top: -4px; left: 100%; width: 2px; height: 14px; margin-left: -1px; border-radius: 1px; background: #fff; transition: left var(--dur-enter) var(--ease-spring); }
-.rv-reso-lg { display: grid; grid-template-columns: 18.2% 27.3% 1fr; font-size: 10.5px; color: var(--rv-ink3); margin-top: 5px; }
+.rv-reso-lg { display: grid; grid-template-columns: var(--rv-reso-d) calc(var(--rv-reso-c) - var(--rv-reso-d)) 1fr; font-size: 10.5px; color: var(--rv-ink3); margin-top: 5px; }
 .rv-reso-lg span:last-child { text-align: right; }
 .rv-src { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: 12px; color: var(--rv-ink2); }
 .rv-src span:last-child { text-align: right; }

@@ -82,3 +82,31 @@ test('foamAmount is monotonic in height', () => {
   }
   assert.equal(RP.foamAmount(3, 0), 0);   // 파장 정보 없음 → 0
 });
+
+const RR = require('../../static/js/roll-risk.js');
+
+test('resonanceMultiplier follows RollRisk thresholds', () => {
+  const keep = { ...RR.THRESHOLDS };
+  try {
+    RR.THRESHOLDS.resoDangerS = 0.5; RR.THRESHOLDS.resoCautionS = 1.5;   // 전문가 검토로 기준이 바뀌면
+    assert.equal(RP.resonanceMultiplier(10, 10.7), 1.8);                  // 물리도 같이 따라간다
+    assert.equal(RP.resonanceMultiplier(10, 11.6), 1.0);
+  } finally { Object.assign(RR.THRESHOLDS, keep); }
+});
+
+test('naturalRollPeriod uses AIS beam only when AIS dims are valid', () => {
+  assert.ok(Math.abs(RP.naturalRollPeriod({ length: 152, beam: 28 }, 8.3) - 20.1) < 0.1);
+  for (const ship of [{ length: 40, beam: 60 }, { length: 30, beam: 1 }, { length: 0, beam: 10 }, {}]) {
+    assert.equal(RP.naturalRollPeriod(ship, 8.3), 8.3, JSON.stringify(ship));   // 선종 대표 주기
+  }
+});
+
+test('gradeCoord keeps ends and packs vertices near the ship', () => {
+  assert.equal(RP.gradeCoord(0, 1000), 0);
+  assert.equal(RP.gradeCoord(1000, 1000), 1000);
+  assert.equal(RP.gradeCoord(-1000, 1000), -1000);
+  let prev = -Infinity;
+  for (let u = -1000; u <= 1000; u += 10) { const x = RP.gradeCoord(u, 1000); assert.ok(x > prev); prev = x; }
+  assert.ok(RP.gradeCoord(10, 1000) <= 1.5);            // 200칸 격자에서 배 둘레 간격 ≤ 1.5 단위(원래 10)
+  assert.ok(RP.gradeCoord(300, 1000) >= 50);            // 바깥은 여전히 덮는다
+});

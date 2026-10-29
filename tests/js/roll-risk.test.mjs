@@ -104,3 +104,27 @@ test('sparkPoints downsamples to at most width points and clamps y', () => {
   assert.ok(p.every(([x, y]) => x >= 0 && x <= 40 && y >= 0 && y <= 44));
   assert.equal(p[p.length - 1][0], 40);              // 마지막 표본은 늘 남는다
 });
+
+test('describe shows a neutral pending state while settling without reasons', () => {
+  const d = RR.describe(RR.judge({ win: RR.createWindow() }), 3.2);
+  assert.equal(d.level, 'pending');
+  assert.equal(d.pill, '판정 중');
+  assert.ok(!/기준 안/.test(d.reason), d.reason);
+  assert.ok(/잠정 기준\(주의 15° \/ 위험 25°\)/.test(d.sub), d.sub);   // 기준은 늘 밝힌다
+});
+
+test('describe keeps resonance level while settling and still names the criteria', () => {
+  const d = RR.describe(RR.judge({ win: RR.createWindow(), naturalT: 12, encounterT: 12.6 }), 0.6);
+  assert.equal(d.level, 'danger');
+  assert.equal(d.reason, '공진 위험 — 조우주기와 고유주기 차 0.6초');
+  assert.ok(/조건 반영 중/.test(d.sub) && /잠정 기준/.test(d.sub), d.sub);
+});
+
+test('describe settled safe names the margin', () => {
+  const d = RR.describe(RR.judge({ win: fill(RR.createWindow(), 0, 20, sine(2)) }), 3.24);
+  assert.equal(d.level, 'safe');
+  assert.equal(d.pill, '안전');
+  assert.equal(d.reason, '잠정 기준 안 · 공진 여유 3.2초');
+  assert.ok(/^최근 20초 RMS \d\.\d° · 잠정 기준/.test(d.sub), d.sub);
+  assert.equal(d.max, '최근 20초 최대 2.0°');
+});

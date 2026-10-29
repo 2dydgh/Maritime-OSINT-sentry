@@ -19,6 +19,7 @@ var RollViewer = (function () {
     var _compare = false;                  // 모델 비교(AI 예측 선박 표시) — 기본은 한 척
     var _riskWin = null;                   // RollRisk 판정 창 — 물리 모델 횡요 10 Hz, 최근 90초
     var _riskAccum = 0, _judgeAccum = 0;
+    var _riskResetAt = 0;                  // 전복 연출을 끝낸 뒤 배가 다시 설 때(≈2초)까지의 표본은 버린다
     var _realHeading = 0;                  // AIS 선수방위 — '실제 기상으로 되돌리기'가 여기로 복귀
     var _drawerOpen = false;
     var _onKeyDown = null;                 // Esc → 상세 닫기 (dispose 때 해제)
@@ -188,13 +189,8 @@ var RollViewer = (function () {
 
     // ── Find nearest weather grid point from _wxData ──
     function findNearestWeather(lat, lon) {
-        var fallback = {
-            windSpeed: Math.round(10 + Math.random() * 15),
-            waveHeight: parseFloat((1 + Math.random() * 3).toFixed(1)),
-            wavePeriod: Math.round(6 + Math.random() * 6),
-            waveDirection: Math.round(Math.random() * 360),
-            source: 'none'
-        };
+        // 기상 자료가 없으면 고정 가정값(보통 바다) — 파주기는 0(모름)이라 공진 판정은 하지 않는다
+        var fallback = { windSpeed: 10, waveHeight: 1.5, wavePeriod: 0, waveDirection: 0, source: 'none' };
 
         if (!lat || !lon || typeof _wxData === 'undefined') return fallback;
 
@@ -223,8 +219,9 @@ var RollViewer = (function () {
         return {
             windSpeed: nearestWind ? Math.round(nearestWind.wind_speed || 0) : fallback.windSpeed,
             waveHeight: nearestMarine ? parseFloat((nearestMarine.wave_height || 0).toFixed(1)) : fallback.waveHeight,
-            wavePeriod: nearestMarine ? Math.round(nearestMarine.wave_period || 8) : fallback.wavePeriod,
-            waveDirection: nearestMarine ? (nearestMarine.wave_direction || 0) : Math.round(Math.random() * 360),
+            // 백엔드는 없는 주기를 0 으로 준다 — 8초로 지어내면 거짓 공진 판정이 나온다
+            wavePeriod: (nearestMarine && nearestMarine.wave_period > 0) ? Math.round(nearestMarine.wave_period) : 0,
+            waveDirection: nearestMarine ? (nearestMarine.wave_direction || 0) : fallback.waveDirection,
             source: nearestMarine ? 'grid' : 'none',
             at: marine.timestamp || null
         };
@@ -452,7 +449,7 @@ var RollViewer = (function () {
         _compare = false;
         splitView = false;
         _riskWin = RollRisk.createWindow();
-        _riskAccum = 0; _judgeAccum = 0;
+        _riskAccum = 0; _judgeAccum = 0; _riskResetAt = 0;
 
         // 화면: 3D 무대(전체) 위에 유리 판 — 제목 줄 · 판정 카드 · 조건 패널 · 카메라 · 상세 서랍
         var layout = document.createElement('div');
@@ -1333,7 +1330,6 @@ var RollViewer = (function () {
     }
 
     // ── 판정 카드 — 화면의 주인공 "이 배가 위험하게 흔들리나" ──
-    var LEVEL_KO = { safe: '안전', caution: '주의', danger: '위험' };
     var SPARK_W = 160, SPARK_H = 44, SPARK_MAX = RollPhysics.MAX_ROLL_DEG;
 
     function buildVerdictCard() {
@@ -1346,10 +1342,10 @@ var RollViewer = (function () {
         var el = document.createElement('section');
         el.className = 'rv-verdict rv-glass';
         el.id = 'rv-verdict';
-        el.dataset.level = 'safe';
+        el.dataset.level = 'pending';
         el.setAttribute('aria-label', '횡요 위험 판정');
         el.innerHTML =
-            '<span class="rv-v-pill"><i aria-hidden="true"></i><span id="rv-v-level">안전</span></span>' +
+            '<span class="rv-v-pill"><i aria-hidden="true"></i><span id="rv-v-level">판정 중</span></span>' +
             '<div class="rv-v-why"><b id="rv-v-reason" aria-live="polite">조건 반영 중…</b><span id="rv-v-sub">조건 반영 중…</span></div>' +
             '<svg class="rv-v-spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="최근 90초 횡요 흐름 — 띠는 주의·위험 기준">' +
                 band(0, yD, 'rv-sp-danger') + band(H - yD, H, 'rv-sp-danger') +
@@ -1366,13 +1362,12 @@ var RollViewer = (function () {
         if (!el || !_riskWin) return;
         var te = _currentEncounterT();
         var r = RollRisk.judge({ win: _riskWin, naturalT: naturalRollPeriod, encounterT: te });
-        var T = RollRisk.THRESHOLDS, st = r.stats, span = Math.round(st.spanS);
-        if (el.dataset.level !== r.level) { el.dataset.level = r.level; _txt('rv-v-level', LEVEL_KO[r.level]); }
         var margin = (isFinite(te) && te > 0 && naturalRollPeriod) ? Math.abs(te - naturalRollPeriod) : null;
-        _txt('rv-v-reason', r.reasons[0] || ('잠정 기준 안' + (margin !== null ? ' · 공진 여유 ' + margin.toFixed(1) + '초' : '')));
-        _txt('rv-v-sub', r.settling ? '조건 반영 중…'
-            : '최근 ' + span + '초 RMS ' + st.rms.toFixed(1) + '° · 잠정 기준(주의 ' + T.cautionMaxDeg + '° / 위험 ' + T.dangerMaxDeg + '°)');
-        _txt('rv-v-max', '최근 ' + span + '초 최대 ' + st.maxAbs.toFixed(1) + '°');
+        var d = RollRisk.describe(r, margin);
+        if (el.dataset.level !== d.level) { el.dataset.level = d.level; _txt('rv-v-level', d.pill); }
+        _txt('rv-v-reason', d.reason);
+        _txt('rv-v-sub', d.sub);
+        _txt('rv-v-max', d.max);
         var line = document.getElementById('rv-v-spark');
         if (line) line.setAttribute('points', RollRisk.sparkPoints(_riskWin, SPARK_W, SPARK_H, SPARK_MAX));
     }
@@ -1380,6 +1375,7 @@ var RollViewer = (function () {
     // 판정 창에 물리 모델 횡요를 10 Hz 로 쌓는다. 현재값·비교 라벨은 그때, 판정은 4 Hz.
     function _riskSample(dt, now, roll, pred) {
         if (!_riskWin) return;
+        if (_riskResetAt && now >= _riskResetAt) { _riskResetAt = 0; RollRisk.reset(_riskWin); }
         _riskAccum += dt;
         _judgeAccum += dt;
         if (_riskAccum >= TRACE_DT) {
@@ -1417,6 +1413,9 @@ var RollViewer = (function () {
         var el = document.createElement('aside');
         el.className = 'rv-cond rv-glass-panel';
         el.id = 'rv-cond';
+        // 공진 여유 막대의 위험·주의 구간 — 기준값에서 (CSS 그라디언트·범례 폭이 이 둘을 쓴다)
+        el.style.setProperty('--rv-reso-d', (RollRisk.THRESHOLDS.resoDangerS / RESO_SCALE * 100) + '%');
+        el.style.setProperty('--rv-reso-c', (RollRisk.THRESHOLDS.resoCautionS / RESO_SCALE * 100) + '%');
         el.setAttribute('aria-label', '시뮬레이션 조건');
         el.innerHTML =
             '<header class="rv-cond-head"><h3>시뮬레이션 조건</h3>' +
@@ -1451,7 +1450,7 @@ var RollViewer = (function () {
             '<div class="rv-reso" id="rv-reso" data-level="safe">' +
                 '<div class="rv-reso-t"><span>공진 여유<small>조우주기와 고유주기 차</small></span><b id="rv-reso-val">—</b></div>' +
                 '<div class="rv-reso-bar"><i id="rv-reso-mark"></i></div>' +
-                '<div class="rv-reso-lg"><span>위험 &lt;1s</span><span>주의 &lt;2.5s</span><span>여유</span></div>' +
+                '<div class="rv-reso-lg"><span>위험 &lt;' + RollRisk.THRESHOLDS.resoDangerS + 's</span><span>주의 &lt;' + RollRisk.THRESHOLDS.resoCautionS + 's</span><span>여유</span></div>' +
             '</div>' +
             '<div class="rv-src"><span>기상 출처</span><span id="rv-src-val"></span></div>' +
             '<button type="button" class="rv-quiet" id="rv-capsize">전복 연출</button>';
@@ -1514,21 +1513,23 @@ var RollViewer = (function () {
 
     var SLIDER_FMT = {
         'rv-sim-wave': function (v) { return v.toFixed(1) + ' m'; },
-        'rv-sim-period': function (v) { return v.toFixed(1) + ' s'; },
+        'rv-sim-period': function (v) { return v > 0 ? v.toFixed(1) + ' s' : '정보 없음'; },
         'rv-sim-speed': function (v) { return v.toFixed(1) + ' kn'; },
         'rv-sim-heading': function (v) { return _encLabel((((weather.waveDirection || 0) - v) % 360 + 360) % 360); },
         'rv-sim-rudder': function (v) { return Math.round(v) + '°'; }
     };
     function _showSlider(el, v) {
         var min = parseFloat(el.min), max = parseFloat(el.max);
-        el.style.setProperty('--rv-fill', ((v - min) / (max - min) * 100) + '%');
+        el.style.setProperty('--rv-fill', Math.max(0, Math.min(100, (v - min) / (max - min) * 100)) + '%');
         _txt(el.id + '-val', SLIDER_FMT[el.id](v));
     }
+    // 값 글자는 시뮬레이션이 실제로 쓰는 값 — 손잡이는 범위 안에서만 움직이지만 0.3 m·3 s 같은 실제값을 4.0 s 로 바꿔 보이지 않는다
     function _setSlider(id, v) {
         var el = document.getElementById(id);
         if (!el || v == null || isNaN(v)) return;
-        if (!el.matches(':active')) el.value = v;   // 끄는 중인 손잡이는 건드리지 않는다
-        _showSlider(el, parseFloat(el.value));
+        if (el.matches(':active')) { _showSlider(el, parseFloat(el.value)); return; }   // 끄는 중인 손잡이는 건드리지 않는다
+        el.value = v;
+        _showSlider(el, v);
     }
 
     function _isModified() {
@@ -1567,7 +1568,7 @@ var RollViewer = (function () {
         var at = bw.at ? new Date(bw.at * 1000) : null;
         var src = bw.source === 'grid'
             ? 'Open-Meteo 해양' + (at ? ' · ' + ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2) : '')
-            : '기상 자료 없음 · 임의 값';
+            : '기상 자료 없음 · 가정값';
         _txt('rv-src-val', src + (_scenarioOverride ? ' · 조건 바꿈' : ''));
     }
 
@@ -2060,6 +2061,14 @@ var RollViewer = (function () {
         var THREE = window.THREE;
 
         var waterGeometry = new THREE.PlaneGeometry(2000, 2000, 200, 200);
+        // 같은 꼭짓점 수로 배 둘레를 촘촘히(간격 10 → 1.2 단위) — 실제 축척에서 큰 배일수록 파장이 장면에서 짧아져
+        // 균등 격자로는 파도가 안 그려지고(CPU 는 해석식이라) 배만 보이지 않는 너울을 탄다.
+        var wp = waterGeometry.attributes.position;
+        for (var vi = 0; vi < wp.count; vi++) {
+            wp.setX(vi, RollPhysics.gradeCoord(wp.getX(vi), 1000));
+            wp.setY(vi, RollPhysics.gradeCoord(wp.getY(vi), 1000));
+        }
+        waterGeometry.computeBoundingSphere();
 
         var loader = new THREE.TextureLoader();
         waterNormals = loader.load(
@@ -2483,10 +2492,10 @@ var RollViewer = (function () {
         // 현등은 선체 폭이 꽉 찬 중앙부 현측에 — 선수 쪽은 선체가 가늘어 등이 허공에 뜬다
         var sideZ = d.beam * ShipBuilders.beamScale(type) + 0.05;
         var lights = [
-            // Port (left) — red
-            { color: 0xff0022, x: 0, y: d.deck + 0.5, z: sideZ, glow: 0xff2222 },
-            // Starboard (right) — green
-            { color: 0x00ff44, x: 0, y: d.deck + 0.5, z: -sideZ, glow: 0x22ff44 },
+            // 좌현 — 빨강 (선수 +x · 위 +y 에서 우현은 +z, 좌현은 -z)
+            { color: 0xff0022, x: 0, y: d.deck + 0.5, z: -sideZ, glow: 0xff2222 },
+            // 우현 — 초록
+            { color: 0x00ff44, x: 0, y: d.deck + 0.5, z: sideZ, glow: 0x22ff44 },
             // Stern — white
             { color: 0xfff8e0, x: d.stern + 0.5, y: d.deck + 0.5, z: 0, glow: 0xfff8e0 },
             // Masthead — white
@@ -2918,20 +2927,15 @@ var RollViewer = (function () {
     // ── buildInfoPanel(ship) ──
     // Estimate natural roll period from ship beam (rough approximation, T = 0.85·B/√GM, GM ≈ 0.05·B)
     function _estimateRollPeriod(ship, shipTypeKey) {
-        var beam = parseFloat(ship.beam) || 0;
-        if (beam > 0) {
-            var gm = 0.05 * beam;
-            return 0.85 * beam / Math.sqrt(gm);
-        }
         var freq = (ROLL_PARAMS[shipTypeKey] && ROLL_PARAMS[shipTypeKey].freq) || 0.08;
-        return 1.0 / freq;
+        return RollPhysics.naturalRollPeriod(ship, 1.0 / freq);   // 폭 1m·폭 > 길이 같은 AIS 값은 버린다
     }
 
     function _resonanceRisk(naturalPeriod, wavePeriod) {
         if (!wavePeriod || wavePeriod <= 0) return { level: 'safe', label: '판정 불가' };
-        var delta = Math.abs(naturalPeriod - wavePeriod);
-        if (delta < 1.0) return { level: 'danger', label: '공진 위험' };
-        if (delta < 2.5) return { level: 'caution', label: '공진 주의' };
+        var delta = Math.abs(naturalPeriod - wavePeriod), T = RollRisk.THRESHOLDS;
+        if (delta < T.resoDangerS) return { level: 'danger', label: '공진 위험' };
+        if (delta < T.resoCautionS) return { level: 'caution', label: '공진 주의' };
         return { level: 'safe', label: '안전 범위' };
     }
 
@@ -3052,6 +3056,7 @@ var RollViewer = (function () {
         var encounterT = _currentEncounterT();
         var resonance = _resonanceRisk(naturalPeriod, isFinite(encounterT) ? encounterT : 0);
         var marginInit = (isFinite(encounterT) && encounterT > 0) ? Math.abs(naturalPeriod - encounterT) : null;
+        var RT = RollRisk.THRESHOLDS;
         var hdgVal = ship.heading !== undefined ? ship.heading + '°' : (ship.cog !== undefined ? parseFloat(ship.cog).toFixed(0) + '°' : '-');
 
         panel.innerHTML =
@@ -3089,8 +3094,8 @@ var RollViewer = (function () {
             '<div class="rv-info-row"><span class="rv-info-label">공진 판정</span><span class="rv-info-value rv-resonance rv-resonance-' + resonance.level + '" id="rv-an-resonance">' + resonance.label + '</span></div>' +
             '<div class="rv-period-axis">' +
             '<div class="rv-period-track">' +
-            '<div class="rv-period-zone rv-period-zone-caution" style="left:' + _periodPct(naturalPeriod - 2.5) + '%;width:' + (_periodPct(naturalPeriod + 2.5) - _periodPct(naturalPeriod - 2.5)) + '%"></div>' +
-            '<div class="rv-period-zone rv-period-zone-danger" style="left:' + _periodPct(naturalPeriod - 1) + '%;width:' + (_periodPct(naturalPeriod + 1) - _periodPct(naturalPeriod - 1)) + '%"></div>' +
+            '<div class="rv-period-zone rv-period-zone-caution" style="left:' + _periodPct(naturalPeriod - RT.resoCautionS) + '%;width:' + (_periodPct(naturalPeriod + RT.resoCautionS) - _periodPct(naturalPeriod - RT.resoCautionS)) + '%"></div>' +
+            '<div class="rv-period-zone rv-period-zone-danger" style="left:' + _periodPct(naturalPeriod - RT.resoDangerS) + '%;width:' + (_periodPct(naturalPeriod + RT.resoDangerS) - _periodPct(naturalPeriod - RT.resoDangerS)) + '%"></div>' +
             '<div class="rv-period-marker rv-period-marker-tn" style="left:' + _periodPct(naturalPeriod) + '%"><span>고유</span></div>' +
             '<div class="rv-period-marker rv-period-marker-te" id="rv-period-marker-te" data-level="' + resonance.level + '" style="left:' + _periodPct(isFinite(encounterT) ? encounterT : ANALYSIS_AXIS_MAX) + '%"><span>조우</span></div>' +
             '</div>' +
@@ -3098,8 +3103,8 @@ var RollViewer = (function () {
             '<div class="rv-an-legend">' +
             '<span><i class="rv-an-swatch rv-an-swatch-tn"></i>고유주기</span>' +
             '<span><i class="rv-an-swatch rv-an-swatch-te"></i>조우주기</span>' +
-            '<span><i class="rv-an-swatch rv-an-swatch-caution"></i>주의 ±2.5s</span>' +
-            '<span><i class="rv-an-swatch rv-an-swatch-danger"></i>위험 ±1s</span>' +
+            '<span><i class="rv-an-swatch rv-an-swatch-caution"></i>주의 ±' + RT.resoCautionS + 's</span>' +
+            '<span><i class="rv-an-swatch rv-an-swatch-danger"></i>위험 ±' + RT.resoDangerS + 's</span>' +
             '</div>' +
             '<div class="rv-an-note" id="rv-an-note">' + _analysisReason(naturalPeriod, encounterT, resonance) + '</div>' +
             '</div>' +
@@ -3717,13 +3722,16 @@ var RollViewer = (function () {
         }
         var d = (typeof delaySec === 'number' && delaySec > 0) ? Math.min(delaySec, 60) : 0;
         _capsize = { startTime: null, direction: dir, sinkY: 0, delay: d, armed: false };
-        _syncConditionsUI();
+        _conditionsChanged();
         return true;
     }
 
     function clearCapsize() {
+        var wasOn = !!_capsize;
         _capsize = null;
-        _syncConditionsUI();
+        // 횡요는 τ≈0.24초로 되돌아온다 — 2초 뒤 한 번 더 비워 복원 중 표본(70°대)이 판정에 남지 않게
+        if (wasOn && clockStart) _riskResetAt = (performance.now() - clockStart) / 1000 + 2;
+        _conditionsChanged();
         return true;
     }
 
