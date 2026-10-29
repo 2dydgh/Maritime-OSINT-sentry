@@ -30,6 +30,27 @@ function _shipMarkerProps(ship, type) {
     };
 }
 
+// 마우스를 올린 선박은 거리와 상관없이 이름을 보인다. scene.pick 은 비싸서 80ms 에 한 번.
+var _hoverLabelMmsi = null, _hoverPickAt = 0;
+function hoverShipLabel(screenPos) {
+    var now = performance.now();
+    if (now - _hoverPickAt < 80) return;
+    _hoverPickAt = now;
+    var picked = viewer.scene.pick(screenPos);
+    var mmsi = picked && picked.primitive && picked.primitive._mmsi != null ? String(picked.primitive._mmsi) : null;
+    if (mmsi === _hoverLabelMmsi) return;
+    var prev = _hoverLabelMmsi && shipLabelMap[_hoverLabelMmsi];
+    if (prev) {
+        prev.distanceDisplayCondition = new Cesium.DistanceDisplayCondition(0,
+            window.RiskOverlay ? RiskOverlay.labelMaxFor(_hoverLabelMmsi) : ShipMarkerStyle.LABEL_MAX_M.normal);
+    }
+    _hoverLabelMmsi = mmsi;
+    var cur = mmsi && shipLabelMap[mmsi];
+    if (cur) cur.distanceDisplayCondition = undefined;
+    viewer.scene.requestRender();
+}
+window.hoverShipLabel = hoverShipLabel;
+
 // Aircraft icon SVG by type
 var _aircraftIconCache = {};
 function getAircraftIcon(colorHex, aircraftType) {
@@ -338,6 +359,7 @@ function updateShipsLayer(ships) {
                     disableDepthTestDistance: 5e6
                 });
                 lbl._mmsi = ship.mmsi;
+                if (window.RiskOverlay) RiskOverlay.styleLabel(lbl);   // 위험 선박이면 150km·굵게
                 shipLabelMap[String(ship.mmsi)] = lbl;
             }
         });

@@ -4952,6 +4952,18 @@ body {
     border-top-color: var(--panel-border) !important;
 }
 
+/* 2D 위험 선박 이름 — 3D 라벨과 같은 어두운 반투명 알약 (risk-overlay.js) */
+.risk-name-2d {
+    background: rgba(16, 22, 34, 0.72) !important;
+    border: 0 !important;
+    color: #fff !important;
+    font: 600 11px 'Pretendard Variable', sans-serif;
+    padding: 2px 6px !important;
+    border-radius: 6px !important;
+    box-shadow: none !important;
+}
+.risk-name-2d::before { display: none; }
+
 .aircraft-icon-2d {
     background: transparent;
     border: none;

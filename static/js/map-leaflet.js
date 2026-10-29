@@ -593,6 +593,7 @@ function setMapMode(mode) {
 
         buildRegionTabs('3d');
     }
+    if (window.RiskOverlay) RiskOverlay.refresh();
 }
 window.setMapMode = setMapMode;
 

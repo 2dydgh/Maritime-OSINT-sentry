@@ -357,8 +357,9 @@ _cesiumInputHandler.setInputAction(function() {
 _cesiumInputHandler.setInputAction(function() {
     _mouseDownForDrag = true; _userDragged = false;
 }, Cesium.ScreenSpaceEventType.RIGHT_DOWN);
-_cesiumInputHandler.setInputAction(function() {
+_cesiumInputHandler.setInputAction(function(movement) {
     if (_mouseDownForDrag) _userDragged = true;
+    else if (window.hoverShipLabel) hoverShipLabel(movement.endPosition);  // 같은 핸들러에 두 번 걸면 앞의 것이 덮인다
 }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 _cesiumInputHandler.setInputAction(function() { _mouseDownForDrag = false; }, Cesium.ScreenSpaceEventType.LEFT_UP);
 _cesiumInputHandler.setInputAction(function() { _mouseDownForDrag = false; }, Cesium.ScreenSpaceEventType.MIDDLE_UP);
