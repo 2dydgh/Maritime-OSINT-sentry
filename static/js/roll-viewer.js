@@ -303,7 +303,7 @@ var RollViewer = (function () {
                 name: hasName ? _escHtml(s.name) : ('MMSI ' + mmsi),
                 typeKo: typeKo,
                 lenTxt: len ? Math.round(len) + 'm' : null,
-                sogTxt: (!isNaN(sog) && sog > 0) ? sog.toFixed(1) + 'kn' : null,
+                sogTxt: (sog > 0 && sog < 60) ? sog.toFixed(1) + ' kn' : null,   // 102.3 = AIS '속력 없음'
                 near: dist < 600,
                 distTxt: dist < 99999 ? (dist < 1 ? '0km' : Math.round(dist) + 'km') : null,
                 score: score
@@ -311,6 +311,45 @@ var RollViewer = (function () {
         }
         scored.sort(function (a, b) { return b.score - a.score; });
         return scored.slice(0, limit);
+    }
+
+    function _closeToGlobe() {
+        if (window.LayoutManager) LayoutManager.closeDedicatedPanel();
+    }
+
+    function _showShipPicker(container) {
+        var ds = document.getElementById('dedicatedScreen');
+        if (ds) ds.classList.add('ds-see-through');
+        var ships = _pickCandidateShips(10);
+        var el = document.createElement('div');
+        el.className = 'rv-sim rv-pick';
+        el.innerHTML =
+            '<section class="rv-pick-card rv-glass-panel" role="dialog" aria-modal="true" aria-labelledby="rv-pick-title">' +
+                '<header class="rv-pick-head">' +
+                    '<div><h2 id="rv-pick-title">횡요 시뮬레이터</h2>' +
+                    '<p>흔들림을 볼 배를 고르세요. 지구본에서 배를 눌러 열어도 됩니다.</p></div>' +
+                    '<button type="button" class="rv-icon-btn" id="rv-pick-close" aria-label="지구본으로"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>' +
+                '</header>' +
+                (ships.length
+                    ? '<div class="rv-grp">추적 중인 선박 · 한국 근해 우선</div><div class="rv-pick-list">' + ships.map(function (sh) {
+                        var meta = [sh.typeKo, sh.lenTxt, sh.sogTxt, sh.distTxt && ('한국 ' + sh.distTxt)].filter(Boolean).join(' · ');
+                        return '<button type="button" class="rv-pick-row" data-mmsi="' + sh.mmsi + '">' +
+                            '<span class="rv-pick-main"><b>' + sh.name + '</b><small>' + meta + '</small></span>' +
+                            (sh.near ? '<span class="rv-pick-tag">근해</span>' : '') +
+                            '<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>';
+                    }).join('') + '</div>'
+                    : '<p class="rv-pick-empty">추적 중인 선박이 아직 없습니다. 선박 정보가 들어오면 여기에 나타납니다.</p>') +
+            '</section>';
+        container.appendChild(el);
+        el.addEventListener('click', function (e) {
+            if (e.target === el || e.target.closest('#rv-pick-close')) { _closeToGlobe(); return; }
+            var row = e.target.closest('.rv-pick-row');
+            if (row) load(row.dataset.mmsi);
+        });
+        _onKeyDown = function (e) { if (e.key === 'Escape') _closeToGlobe(); };
+        document.addEventListener('keydown', _onKeyDown);
+        var first = el.querySelector('.rv-pick-row') || el.querySelector('#rv-pick-close');
+        if (first) setTimeout(function () { first.focus({ preventScroll: true }); }, 350);   // 화면 미끄러져 들어온 뒤
     }
 
     function easeOutCubic(t) {
@@ -371,51 +410,9 @@ var RollViewer = (function () {
 
         currentMmsi = mmsi;
 
-        // Show placeholder if no ship selected
+        // 배를 아직 안 골랐으면 — 어둡게 깐 지구본 위 유리 카드로 고른다(라이브 화면과 같은 세계 안에서)
         if (!mmsi || (!options.ship && (!window.shipDataMap || !window.shipDataMap[mmsi]))) {
-            container.style.position = 'relative';
-            var backBtn = document.createElement('button');
-            backBtn.className = 'roll-viewer-back';
-            backBtn.innerHTML = '<i class="fa-solid fa-arrow-left"></i> <span>지구본으로</span>';
-            backBtn.addEventListener('click', function () {
-                if (window.LayoutManager) {
-                    LayoutManager.closeDedicatedPanel();
-                }
-            });
-            container.appendChild(backBtn);
-            var placeholder = document.createElement('div');
-            placeholder.className = 'roll-viewer-placeholder';
-            var ships = _pickCandidateShips(10);
-            var listHtml = ships.length
-                ? '<div class="roll-ship-picker">' + ships.map(function(s) {
-                        var meta = [s.lenTxt, s.sogTxt, s.distTxt && ('한국 ' + s.distTxt)]
-                            .filter(Boolean).join(' · ');
-                        return '<button class="roll-ship-row" data-mmsi="' + s.mmsi + '">' +
-                            '<i class="fa-solid fa-ship"></i>' +
-                            '<div class="roll-ship-main">' +
-                                '<div class="roll-ship-line1">' +
-                                    '<span class="roll-ship-name">' + s.name + '</span>' +
-                                    '<span class="roll-ship-type">' + s.typeKo + '</span>' +
-                                    (s.near ? '<span class="roll-ship-near">근해</span>' : '') +
-                                '</div>' +
-                                (meta ? '<div class="roll-ship-line2">' + meta + '</div>' : '') +
-                            '</div>' +
-                        '</button>';
-                    }).join('') + '</div>'
-                : '<div class="screen-empty-sub" style="margin-top:10px;">추적 중인 선박이 없습니다.<br>지구본에서 선박을 선택해 주세요.</div>';
-            placeholder.innerHTML =
-                '<div class="screen-empty-card roll-empty-card">' +
-                    '<i class="fa-solid fa-compass-drafting"></i>' +
-                    '<div class="screen-empty-title">횡요 시뮬레이터</div>' +
-                    '<div class="screen-empty-sub">지구본에서 선박을 클릭하거나,<br>아래에서 바로 선택하세요</div>' +
-                    (ships.length ? '<div class="roll-picker-head">추적 중인 선박 · 한국 근해 우선</div>' : '') +
-                    listHtml +
-                '</div>';
-            container.appendChild(placeholder);
-            placeholder.addEventListener('click', function (e) {
-                var row = e.target.closest('.roll-ship-row');
-                if (row && row.dataset.mmsi) load(row.dataset.mmsi);
-            });
+            _showShipPicker(container);
             return;
         }
 
@@ -3509,6 +3506,8 @@ var RollViewer = (function () {
     // ── dispose() ──
     function dispose() {
         if (_onKeyDown) { document.removeEventListener('keydown', _onKeyDown); _onKeyDown = null; }
+        var ds = document.getElementById('dedicatedScreen');
+        if (ds) ds.classList.remove('ds-see-through');
         _qChecks = 4; _qSamples = []; _qStart = 0;   // 품질 측정 중단(단계는 유지)
         _bloomPass = null; _waterRT = null;
         _riskWin = null;
