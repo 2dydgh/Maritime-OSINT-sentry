@@ -554,7 +554,10 @@ async def analyze_ml_risks(proximity_pairs: list[dict]) -> list[dict]:
 
     predictions = await _call_ml_model(proximity_pairs)
     if not predictions:
-        return []  # 호출 실패 — 성공 시각을 갱신하지 않아 곧 available=False 가 된다
+        # 호출 실패 — 곧바로 꺼짐으로 본다(spec §6.4 "마지막 모델 호출이 실패했거나").
+        # 빈 결과가 캐시에 들어가므로, 여기서 꺼지지 않으면 화면이 '위험 없음'이 된다.
+        _ml_last_ok = 0.0
+        return []
     _ml_last_ok = time.time()
 
     risks = []

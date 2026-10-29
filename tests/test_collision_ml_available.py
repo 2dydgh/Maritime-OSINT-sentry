@@ -64,3 +64,22 @@ async def test_empty_pairs_counts_as_ok(monkeypatch):
 def test_risks_endpoint_reports_ml_available():
     body = client.get("/api/v1/collision/risks").json()
     assert body["ml"]["available"] is collision_analyzer.get_ml_available()
+
+
+@pytest.mark.asyncio
+async def test_ml_unavailable_right_after_a_failed_call(monkeypatch):
+    """직전 성공(방금 전)이 있어도 이번 호출이 실패하면 곧바로 꺼짐 — 빈 목록이 '위험 없음'으로 보이면 안 된다."""
+    monkeypatch.setattr(collision_analyzer, "_ml_last_ok", time.time())
+    monkeypatch.setattr(collision_analyzer, "_call_ml_model", _fake_model([]))
+    await collision_analyzer.analyze_ml_risks([PAIR])
+    assert collision_analyzer.get_ml_available() is False
+
+
+@pytest.mark.asyncio
+async def test_ml_available_again_after_recovery(monkeypatch):
+    monkeypatch.setattr(collision_analyzer, "_ml_last_ok", time.time())
+    monkeypatch.setattr(collision_analyzer, "_call_ml_model", _fake_model([]))
+    await collision_analyzer.analyze_ml_risks([PAIR])
+    monkeypatch.setattr(collision_analyzer, "_call_ml_model", _fake_model([1]))
+    await collision_analyzer.analyze_ml_risks([PAIR])
+    assert collision_analyzer.get_ml_available() is True
