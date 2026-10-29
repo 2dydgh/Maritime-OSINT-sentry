@@ -1,0 +1,82 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const RR = require('../../static/js/roll-risk.js');
+
+// 일정 간격(0.5초)으로 표본을 채운다. f(t) = 그 시각의 횡요각
+function fill(win, fromS, toS, f) {
+  for (let t = fromS; t <= toS + 1e-9; t += 0.5) RR.push(win, t, f(t));
+  return win;
+}
+const sine = (amp, periodS = 10) => t => amp * Math.sin(2 * Math.PI * t / periodS);
+
+test('empty window is settling and safe', () => {
+  const r = RR.judge({ win: RR.createWindow() });
+  assert.equal(r.level, 'safe');
+  assert.equal(r.settling, true);
+  assert.deepEqual(r.reasons, []);
+});
+
+test('resonance danger is immediate', () => {
+  const r = RR.judge({ win: RR.createWindow(), naturalT: 12, encounterT: 12.6 });
+  assert.equal(r.level, 'danger');
+  assert.equal(r.settling, true);
+  assert.equal(r.reasons[0], '공진 위험 — 조우주기와 고유주기 차 0.6초');
+});
+
+test('max 25 over 20s is danger (boundary inclusive)', () => {
+  const win = fill(RR.createWindow(), 0, 20, t => (t === 10 ? 25 : 3));
+  const r = RR.judge({ win });
+  assert.equal(r.level, 'danger');
+  assert.equal(r.settling, false);
+  assert.ok(r.reasons.includes('최근 20초 최대 25.0°'));
+});
+
+test('max 15 is caution, 14.9 is safe', () => {
+  assert.equal(RR.judge({ win: fill(RR.createWindow(), 0, 20, t => (t === 10 ? -15 : 1)) }).level, 'caution');
+  assert.equal(RR.judge({ win: fill(RR.createWindow(), 0, 20, t => (t === 10 ? 14.9 : 1)) }).level, 'safe');
+});
+
+test('rms 6 is caution', () => {
+  const r = RR.judge({ win: fill(RR.createWindow(), 0, 20, sine(8.6)) });   // 0.5초 간격 표본 → RMS ≈ 6.0, 최대 < 15
+  assert.equal(r.level, 'caution');
+  assert.ok(r.reasons.some(s => /^최근 20초 RMS 6\.0°$/.test(s)), r.reasons.join(' | '));
+});
+
+test('window drops samples older than 90s', () => {
+  const win = fill(RR.createWindow(), 0, 120, sine(2));
+  assert.equal(RR.stats(win).spanS, 90);
+});
+
+test('reset clears samples and settles again', () => {
+  const win = fill(RR.createWindow(), 0, 30, () => 30);
+  assert.equal(RR.judge({ win }).level, 'danger');
+  RR.reset(win);
+  const r = RR.judge({ win });
+  assert.equal(r.settling, true);
+  assert.equal(r.level, 'safe');
+});
+
+test('judge ignores non-finite encounter', () => {
+  for (const encounterT of [Infinity, 0, NaN]) {
+    const r = RR.judge({ win: RR.createWindow(), naturalT: 10, encounterT });
+    assert.equal(r.level, 'safe');
+    assert.ok(!r.reasons.join(' ').match(/Infinity|NaN/));
+  }
+});
+
+test('judge without naturalT/encounterT uses roll stats only', () => {
+  const r = RR.judge({ win: fill(RR.createWindow(), 0, 20, t => (t === 5 ? 18 : 2)) });
+  assert.equal(r.level, 'caution');
+  assert.deepEqual(r.reasons, ['최근 20초 최대 18.0°']);
+});
+
+test('higher of resonance and roll levels wins', () => {
+  const win = fill(RR.createWindow(), 0, 20, t => (t === 5 ? 26 : 2));
+  const r = RR.judge({ win, naturalT: 10, encounterT: 12 });   // 공진 주의(차 2.0) + 최대 26 → 위험
+  assert.equal(r.level, 'danger');
+  assert.equal(r.reasons.length, 2);
+  assert.equal(r.reasons[0], '공진 근접 — 조우주기와 고유주기 차 2.0초');
+});

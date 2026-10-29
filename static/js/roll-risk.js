@@ -1,0 +1,76 @@
+// ── 횡요 위험 판정 (잠정 기준) ──
+// 화면의 주인공 "이 배가 위험하게 흔들리나". 기준 숫자는 여기 한 곳에만 둔다 — 전문가 검토로
+// 확정되면 THRESHOLDS 만 바꾼다. 근거: 컨테이너 고박 설계 전제 횡요 22~30°, NORDFORSK(1987)
+// 상선 RMS 6°, IMO IS Code 정상 경사 16°, IMO MSC.1/Circ.1228 동조 횡요.
+(function (root) {
+  'use strict';
+
+  var THRESHOLDS = {
+    dangerMaxDeg: 25, cautionMaxDeg: 15, cautionRmsDeg: 6,
+    resoDangerS: 1.0, resoCautionS: 2.5,
+    windowS: 90, minSpanS: 10
+  };
+  var RANK = { safe: 0, caution: 1, danger: 2 };
+
+  function createWindow() { return { samples: [] }; }
+
+  function push(win, tSec, rollDeg) {
+    win.samples.push([tSec, rollDeg]);
+    var cutoff = tSec - THRESHOLDS.windowS;
+    while (win.samples.length && win.samples[0][0] < cutoff) win.samples.shift();
+  }
+
+  function reset(win) { win.samples.length = 0; }
+
+  function stats(win) {
+    var s = win.samples, n = s.length;
+    if (!n) return { spanS: 0, rms: 0, maxAbs: 0 };
+    var sq = 0, max = 0;
+    for (var i = 0; i < n; i++) {
+      sq += s[i][1] * s[i][1];
+      max = Math.max(max, Math.abs(s[i][1]));
+    }
+    return { spanS: s[n - 1][0] - s[0][0], rms: Math.sqrt(sq / n), maxAbs: max };
+  }
+
+  function usable(x) { return typeof x === 'number' && isFinite(x) && x > 0; }
+  function higher(a, b) { return RANK[b] > RANK[a] ? b : a; }
+
+  // 단계 = 공진 단계와 횡요각 단계 중 높은 쪽. 이유 = 주의 이상에 걸린 조건 전부(공진 → 최대 → RMS 순).
+  function judge(opts) {
+    var T = THRESHOLDS, st = stats(opts.win), level = 'safe', reasons = [];
+
+    if (usable(opts.naturalT) && usable(opts.encounterT)) {
+      var d = Math.abs(opts.encounterT - opts.naturalT);
+      if (d < T.resoDangerS) {
+        level = 'danger';
+        reasons.push('공진 위험 — 조우주기와 고유주기 차 ' + d.toFixed(1) + '초');
+      } else if (d < T.resoCautionS) {
+        level = 'caution';
+        reasons.push('공진 근접 — 조우주기와 고유주기 차 ' + d.toFixed(1) + '초');
+      }
+    }
+
+    var settling = st.spanS < T.minSpanS;
+    if (!settling) {
+      var span = Math.round(st.spanS);
+      if (st.maxAbs >= T.cautionMaxDeg) {
+        level = higher(level, st.maxAbs >= T.dangerMaxDeg ? 'danger' : 'caution');
+        reasons.push('최근 ' + span + '초 최대 ' + st.maxAbs.toFixed(1) + '°');
+      }
+      if (st.rms >= T.cautionRmsDeg) {
+        level = higher(level, 'caution');
+        reasons.push('최근 ' + span + '초 RMS ' + st.rms.toFixed(1) + '°');
+      }
+    }
+    return { level: level, settling: settling, reasons: reasons, stats: st };
+  }
+
+  var api = { THRESHOLDS: THRESHOLDS, createWindow: createWindow, push: push, reset: reset, stats: stats, judge: judge };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;            // node:test
+  } else {
+    root.RollRisk = api;             // browser global
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
