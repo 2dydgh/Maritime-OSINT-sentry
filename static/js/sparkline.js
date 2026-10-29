@@ -292,14 +292,8 @@ var BottomBar = (function() {
                 var popupWidth = popupRect.width;
                 // Align left edge of popup to left edge of card
                 var desiredLeft = cardRect.left - parentRect.left;
-                // Check for nav controls overlap (left ~160px zone)
-                var navControls = document.getElementById('mapNavControls');
-                var minLeft = 8;
-                if (navControls && navControls.offsetParent !== null) {
-                    var navRect = navControls.getBoundingClientRect();
-                    minLeft = navRect.right - parentRect.left + 12;
-                }
-                desiredLeft = Math.max(minLeft, desiredLeft);
+                // 클릭한 카드 위에 띄운다 (줌 버튼은 오른쪽 아래라 피할 필요 없음)
+                desiredLeft = Math.max(8, desiredLeft);
                 // Clamp right edge within parent
                 var maxLeft = parentRect.width - popupWidth - 8;
                 desiredLeft = Math.min(desiredLeft, maxLeft);

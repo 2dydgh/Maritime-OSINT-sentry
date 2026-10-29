@@ -43,9 +43,9 @@
     /* ── Map control "glass" — ONE material for every passive control floating
        over the map (search, 2D/3D toggle, layer chips, zoom). Near-solid (0.88)
        so it reads like the solid side panels, with a faint blur to still float. */
-    --map-glass-bg: rgba(20, 26, 38, .58);          /* = --glass-chrome-bg (지도 위 컨트롤) */
-    --map-glass-border: rgba(255, 255, 255, .10);
-    --map-glass-shadow: 0 10px 30px rgba(0, 0, 0, .25), inset 0 1px 0 rgba(255, 255, 255, .08);
+    --map-glass-bg: rgba(10, 14, 22, 0.88);
+    --map-glass-border: rgba(130, 165, 215, 0.18);
+    --map-glass-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 
     /* ── Canonical 3-tier severity ramp — built for HIERARCHY, not a rainbow.
        The amateur tell is three equally-bright warm colours (yellow/orange/red).

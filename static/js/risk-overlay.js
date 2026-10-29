@@ -60,7 +60,7 @@
         var near = new Cesium.DistanceDisplayCondition(0, NEAR_M);
         Object.keys(_tiers).forEach(function (mmsi) {
             var tier = _tiers[mmsi], p = pos[mmsi];
-            _rings.add({
+            var ring = _rings.add({
                 position: Cesium.Cartesian3.fromDegrees(p.lng, p.lat),
                 image: ringUrl(tier),
                 width: 26,
@@ -69,6 +69,7 @@
                 distanceDisplayCondition: tier === 'caution' ? near : undefined,
                 disableDepthTestDistance: 5e6
             });
+            ring._mmsi = p.mmsi;   // 고리를 눌러도 그 배가 선택되게 (클릭·마우스 올림이 배 대신 고리에 걸려도)
         });
         RiskDisplay.oneLinePerShip(display.pairs).forEach(function (p) {
             _lines.add({

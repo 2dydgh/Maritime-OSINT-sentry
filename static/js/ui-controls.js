@@ -889,6 +889,7 @@ async function fetchData() {
     } catch (error) {
         console.error("Error fetching map data:", error);
         Intro.setStatus('시스템 오류', true);
+        TopBar.status('init', '초기화 실패 · 새로고침 필요', 'danger');
     }
     // 성공하면 첫 실행 장면은 첫 선박 데이터('ships:updated')에서 착지한다. 오류면 빨간 상태로 남는다.
 }

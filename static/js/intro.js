@@ -44,7 +44,7 @@
   var REVEAL_MS = 320 + 40 * 3 + 80;                    // --dur-enter + 스태거 3단 + 여유
 
   var reduced = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var _active = false, _finishing = false, _startedAt = 0;
+  var _active = false, _finishing = false, _failed = false, _startedAt = 0;
   var _sweep = null, _spin = false;
 
   function el() { return document.getElementById('loading'); }
@@ -67,6 +67,7 @@
     var box = el();
     if (!box) return;
     box.classList.toggle('is-error', !!isError);
+    if (isError) _failed = true;   // 실패면 착지 후 '데이터 대기 중'(정보)으로 덮지 않는다
     var t = document.getElementById('loading-text');
     if (t) t.textContent = text;
   };
@@ -99,7 +100,7 @@
     document.body.classList.add('intro-reveal');
     document.body.classList.remove('intro');
     setTimeout(function () { document.body.classList.remove('intro-reveal'); }, REVEAL_MS);
-    if (waiting && root.TopBar) TopBar.status('waiting', '데이터 대기 중', 'info');
+    if (waiting && !_failed && root.TopBar) TopBar.status('waiting', '데이터 대기 중', 'info');
     _active = false;
     _finishing = false;
   }

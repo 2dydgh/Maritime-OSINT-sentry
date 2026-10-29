@@ -1,4 +1,4 @@
-@import url('theme.css?v=9');
+@import url('theme.css?v=10');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -1528,10 +1528,12 @@
     width: 300px;
     min-height: 168px;
     padding: 26px 28px;
-    background: rgba(20, 26, 38, 0.92);
+    background: var(--glass-panel-bg);
     border: var(--glass-border);
     border-radius: var(--radius-panel);
     box-shadow: var(--glass-shadow), var(--glass-highlight);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .screen-empty-card > i {
@@ -2957,6 +2959,14 @@ body.intro-reveal .map-attrib { transition-delay: calc(var(--stagger) * 3); }
 }
 .map-toast.show { opacity: 1; }
 .map-toast small { display: block; color: rgba(235, 240, 250, 0.7); font-weight: 400; }
+
+/* 지도 위 컨트롤(3D/2D·레이어·줌·사고 HUD)이 쓰는 --map-glass-* 를 라이브 지도 안에서만 유리값으로.
+   전역 값은 그대로 — 횡요각 뷰어 등 다른 화면이 같은 토큰을 쓴다 (spec §2). */
+#mapArea {
+    --map-glass-bg: var(--glass-chrome-bg);
+    --map-glass-border: rgba(255, 255, 255, .10);
+    --map-glass-shadow: var(--glass-shadow), var(--glass-highlight);
+}
 
 /* 검색은 라이브 지도용 — 전용 화면(항로·횡요각)에선 숨긴다 */
 body.dedicated-open #mapSearchWrap { display: none; }
@@ -5104,17 +5114,6 @@ body.dedicated-open #mapSearchWrap { display: none; }
     transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
-/* Feed card entrance */
-.feed-card {
-    animation: slideUp 0.3s ease backwards;
-    transition: all 0.2s ease;
-}
-
-/* Collision row entrance */
-.collision-row {
-    animation: fadeIn 0.2s ease both;
-}
-
 .collision-row:active {
     background: rgba(47, 111, 237, 0.1);
     transform: scale(var(--press-scale));
@@ -7003,7 +7002,7 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
 }
 
 .hlp-card {
-    background: rgba(20, 26, 38, 0.92);
+    background: var(--glass-panel-bg);
     border: var(--glass-border);
     border-radius: var(--radius-bar);
     padding: 14px 16px;
@@ -7011,6 +7010,8 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
     box-shadow: var(--glass-shadow), var(--glass-highlight);
     color: #c8d8f0;
     pointer-events: auto;
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
 }
 
 /* Continuous risk scale — mirrors the hex color ramp (yellow→deep red) */
