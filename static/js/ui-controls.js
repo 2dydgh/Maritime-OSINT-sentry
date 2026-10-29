@@ -29,10 +29,7 @@ function animateCount(el, newValue) {
     var oldText = el.textContent;
     var newText = String(newValue);
     if (oldText === newText) return;
-    el.textContent = newText;
-    el.classList.remove('count-up');
-    void el.offsetWidth; // force reflow
-    el.classList.add('count-up');
+    el.textContent = newText;   // 숫자는 제자리에서 바뀐다 — 카운트업·튐 연출 없음 (spec §5)
     // Auto-sync HUD + chip when total-ships updates
     if (el.id === 'total-ships') {
         var h = document.getElementById('hudShips');
@@ -802,41 +799,9 @@ async function fetchData() {
                 </div>';
             }).join('');
 
-            if (items.length <= 3) {
-                container.innerHTML = cardsHtml;
-            } else {
-                var dur = Math.max(20, items.length * 4);
-                // 카드 복제로 무한 흐름 + 호버 시 스크롤 모드
-                container.innerHTML = '<div class="feed-ticker-wrap" style="--feed-ticker-duration: ' + dur + 's;">' + cardsHtml + cardsHtml + '</div>';
-                container.onmouseenter = function() {
-                    var wrap = container.querySelector('.feed-ticker-wrap');
-                    if (!wrap) return;
-                    // 1. 현재 애니메이션 위치에서 스크롤 오프셋 계산
-                    var computed = getComputedStyle(wrap);
-                    var matrix = computed.transform; // "matrix(1,0,0,1,0,-Y)"
-                    var currentY = 0;
-                    if (matrix && matrix !== 'none') {
-                        var parts = matrix.match(/matrix.*\((.+)\)/);
-                        if (parts) currentY = Math.abs(parseFloat(parts[1].split(',')[5]));
-                    }
-                    // 2. 복제 제거 → 단일 콘텐츠로 전환
-                    wrap.innerHTML = cardsHtml;
-                    // 3. 스크롤 모드 전환
-                    container.classList.add('scrolling');
-                    // 4. 캡처한 위치로 스크롤 설정
-                    container.scrollTop = currentY;
-                    _bindFeedCardClicks(container);
-                };
-                container.onmouseleave = function() {
-                    container.classList.remove('scrolling');
-                    container.scrollTop = 0;
-                    // 복제 복원 + 애니메이션 재시작
-                    var wrap = container.querySelector('.feed-ticker-wrap');
-                    if (wrap) wrap.innerHTML = cardsHtml + cardsHtml;
-                    _bindFeedCardClicks(container);
-                };
-            }
-
+            // 피드는 보통 스크롤 목록 — 계속 흘러가는 티커는 쓰지 않는다 (spec §5 반복 모션 없음)
+            container.innerHTML = cardsHtml;
+            container.classList.add('scrolling');
             _bindFeedCardClicks(container);
         }
 
@@ -877,7 +842,7 @@ async function fetchData() {
 
                 var feedContainer = document.getElementById('eventFeed');
 
-                var placeholder = feedContainer.querySelector('div[style]:not(.feed-ticker-wrap)');
+                var placeholder = feedContainer.querySelector(':scope > div[style]');
                 if (placeholder) placeholder.remove();
 
                 var newCount = 0;
@@ -900,10 +865,9 @@ async function fetchData() {
                 }
 
                 if (newCount > 0 && window._feedAlerts && window._feedAlerts.length > 0) {
-                    // 호버 중이면 리빌드 건너뛰기 (위치 점프 방지)
-                    if (!feedContainer.classList.contains('scrolling')) {
-                        _rebuildFeedTicker(feedContainer);
-                    }
+                    var keepTop = feedContainer.scrollTop;   // 읽던 위치 유지
+                    _rebuildFeedTicker(feedContainer);
+                    feedContainer.scrollTop = keepTop;
                     // Update slim rail badge
                     if (typeof _updateSlimBadge === 'function') _updateSlimBadge();
                 }

@@ -302,26 +302,27 @@ function smoothFlyTo(options) {
     // 최소한 목적지 고도보다는 높아야 함
     maxH = Math.max(maxH, destAlt * 1.2);
 
-    // 거리 기반 duration: 가까우면 짧게, 멀면 길게
+    // 거리 기반 duration — 짧고 단호하게, 최대 1.6초 (spec §5). 동작 줄이기면 즉시 이동.
     var duration = options.duration;
-    if (!duration) {
+    if (duration == null) {
         if (surfaceDist < 20) {
-            duration = 1.2;
+            duration = 0.9;
         } else if (surfaceDist < 200) {
-            duration = 1.8;
+            duration = 1.2;
         } else if (surfaceDist < 1000) {
-            duration = 2.5;
+            duration = 1.4;
         } else {
-            duration = 3.0;
+            duration = 1.6;
         }
     }
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) duration = 0;
 
     var userComplete = options.complete;
     viewer.camera.flyTo({
         ...options,
         duration: duration,
         maximumHeight: maxH,
-        easingFunction: Cesium.EasingFunction.QUADRATIC_IN_OUT,
+        easingFunction: Intro.expoOut,   // 첫 장면과 같은 곡선 — 빠르게 출발해 길게 감속
         complete: function() {
             // 카메라 이동 완료 후 선박 즉시 리렌더 (뷰포트 컬링 갱신)
             if (_lastShipsData && timeMode === 'live') {

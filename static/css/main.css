@@ -150,7 +150,7 @@
 }
 
 .rail-badge {
-    /* 유리 레일 위 작은 알약 — 아이콘 오른쪽 위 모서리, 어두운 테로 아이콘과 분리.
+    /* 유리 레일 위 작은 알약 — 아이콘 오른쪽 위 모서리(테두리 없이 위치로 분리).
        정보성 카운트(피드)는 중립 반투명, 위험(충돌)만 빨강 — 의미 있는 색만 */
     position: absolute;
     top: 1px;
@@ -160,12 +160,11 @@
     padding: 0 4px;
     box-sizing: border-box;
     border-radius: var(--radius-full);
-    background: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.22);
     color: #fff;
     font: 600 10px/16px var(--font-ui);
     font-variant-numeric: tabular-nums;
     text-align: center;
-    box-shadow: 0 0 0 2px rgba(20, 26, 38, 0.9);
     pointer-events: none;
 }
 
@@ -629,7 +628,7 @@
 
 /* Bottom Detail Popup */
 .bottom-detail-popup {
-    display: none;
+    display: block;
     position: absolute;
     bottom: 64px;
     left: 0;
@@ -644,6 +643,11 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     font-family: var(--font-body);
+    visibility: hidden;
+    opacity: 0;
+    translate: 0 var(--rise);
+    pointer-events: none;
+    transition: opacity var(--dur-exit) var(--ease-exit), translate var(--dur-exit) var(--ease-exit), visibility 0s linear var(--dur-exit);
 }
 
 .bottom-detail-popup::-webkit-scrollbar {
@@ -661,21 +665,13 @@
 }
 
 .bottom-detail-popup.visible {
-    display: block;
-    animation: slideUpPanel 0.15s ease-out;
+    visibility: visible;
+    opacity: 1;
+    translate: 0 0;
+    pointer-events: auto;
+    transition: opacity var(--dur-enter) var(--ease-spring), translate var(--dur-enter) var(--ease-spring), visibility 0s;
 }
 
-@keyframes slideUpPanel {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
 
 .detail-header {
     display: flex;
@@ -1041,25 +1037,6 @@
         opacity: 1;
         transform: translateY(0);
     }
-}
-
-@keyframes riskCountPulse {
-    0% {
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(1.3);
-        color: #fff;
-    }
-
-    100% {
-        transform: scale(1);
-    }
-}
-
-.risk-area-tag b.updated {
-    animation: riskCountPulse 0.4s ease;
 }
 
 /* Mini bar in stat card */
@@ -2725,28 +2702,6 @@ body {
     overflow-y: auto;
 }
 
-/* Feed: continuous vertical ticker */
-.feed-ticker-wrap {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    animation: feedTicker var(--feed-ticker-duration, 40s) linear infinite;
-}
-
-.feed-list.scrolling .feed-ticker-wrap {
-    animation: none;
-    transform: none;
-}
-
-@keyframes feedTicker {
-    from {
-        transform: translateY(0);
-    }
-
-    to {
-        transform: translateY(-50%);
-    }
-}
 
 /* Collision: horizontal scrollable with auto-advance */
 
@@ -2771,7 +2726,7 @@ body {
     padding: 5px 11px 5px 11px;
     margin-bottom: 1px;
     border-radius: 0;
-    transition: background 0.15s, border-color 0.15s;
+    transition: background var(--dur-micro), transform var(--dur-press);
     cursor: pointer;
     position: relative;
 }
@@ -4272,7 +4227,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 /* Layer filter dropdown */
 .layer-dropdown {
-    display: none;
+    display: block;
     position: absolute;
     top: 56px;
     right: 12px;
@@ -4285,10 +4240,19 @@ body.dedicated-open #mapSearchWrap { display: none; }
     padding: 10px 12px;
     min-width: 200px;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    visibility: hidden;
+    opacity: 0;
+    translate: 0 var(--rise);
+    pointer-events: none;
+    transition: opacity var(--dur-exit) var(--ease-exit), translate var(--dur-exit) var(--ease-exit), visibility 0s linear var(--dur-exit);
 }
 
 .layer-dropdown.open {
-    display: block;
+    visibility: visible;
+    opacity: 1;
+    translate: 0 0;
+    pointer-events: auto;
+    transition: opacity var(--dur-enter) var(--ease-spring), translate var(--dur-enter) var(--ease-spring), visibility 0s;
 }
 
 .layer-dropdown-header {
@@ -5051,42 +5015,12 @@ body.dedicated-open #mapSearchWrap { display: none; }
     }
 }
 
-@keyframes countPulse {
-    0% {
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(1.15);
-    }
-
-    100% {
-        transform: scale(1);
-    }
-}
-
-@keyframes glowPulse {
-
-    0%,
-    100% {
-        box-shadow: 0 0 4px var(--glow-color, var(--secondary));
-    }
-
-    50% {
-        box-shadow: 0 0 12px var(--glow-color, var(--secondary));
-    }
-}
-
 /* Animated stat values */
 .stat-value,
 .risk-stat-count,
 .filter-count,
 .lg-badge {
     transition: color 0.3s ease;
-}
-
-.stat-value.updated {
-    animation: countPulse 0.4s ease;
 }
 
 .drag-panel {
@@ -5106,11 +5040,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .collision-row:active {
     background: rgba(47, 111, 237, 0.1);
-}
-
-/* Risk stat glow on high values */
-.risk-stat.glow {
-    animation: glowPulse 2s ease-in-out 3;
+    transform: scale(var(--press-scale));
 }
 
 /* Smooth layer group expand/collapse */
@@ -5173,18 +5103,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
    (cubic-bezier(.34,1.56,..))였는데, 전역 피드에서는 이 숫자가 초 단위로 계속
    바뀌므로 화면 전체가 들썩였다. 크기는 건드리지 않고 색만 잠깐 올렸다 내린다 —
    "바뀌었다"는 정보는 그대로 전하면서 레이아웃을 흔들지 않는다. */
-.count-up {
-    display: inline-block;
-    animation: countTick 0.45s cubic-bezier(0.22, 1, 0.36, 1);  /* ease-out-quint */
-}
-
-@keyframes countTick {
-    0%   { color: var(--primary); }
-    100% { color: inherit; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-    .count-up { animation: none; }
 }
 
 /* ── Collision row selection state ── */
@@ -6491,11 +6410,11 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── Chat Panel ── */
 .chat-panel {
     position: fixed;
-    bottom: 12px;
+    bottom: 68px;
     left: 80px;
     width: 360px;
     height: 460px;
-    display: none;
+    display: flex;
     flex-direction: column;
     /* Navy panel glass — matches the rest of the app (was a neutral-grey
        --glass-* system that predated the Admiralty Navy redesign). */
@@ -6507,16 +6426,20 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     z-index: 1100;
     overflow: hidden;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
-    animation: chatSlideUp 0.25s ease;
+    visibility: hidden;
+    opacity: 0;
+    translate: 0 var(--rise);
+    pointer-events: none;
+    transition: opacity var(--dur-exit) var(--ease-exit), translate var(--dur-exit) var(--ease-exit), visibility 0s linear var(--dur-exit);
 }
 
-@keyframes chatSlideUp {
-    from { opacity: 0; transform: translateY(12px); }
-    to { opacity: 1; transform: translateY(0); }
-}
 
 .chat-panel.chat-panel-open {
-    display: flex;
+    visibility: visible;
+    opacity: 1;
+    translate: 0 0;
+    pointer-events: auto;
+    transition: opacity var(--dur-enter) var(--ease-spring), translate var(--dur-enter) var(--ease-spring), visibility 0s;
 }
 
 .chat-panel-header {
@@ -9236,7 +9159,7 @@ body.panel-open #layerChips {
 .route-rate-btn:active, .route-click-btn:active, .route-play-btn:active, .preset-btn:active,
 .chat-send-btn:active, .chat-suggestion-btn:active,
 .leaflet-control-custom:active, .leaflet-control-zoom-in:active, .leaflet-control-zoom-out:active {
-    transform: translateY(0.5px);
+    transform: scale(var(--press-scale));
     box-shadow: var(--press-shadow);
 }
 
