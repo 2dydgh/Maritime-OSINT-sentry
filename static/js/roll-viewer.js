@@ -15,7 +15,6 @@ var RollViewer = (function () {
     var shipGroupPred = null;              // 예측 선박 (실제 선박의 클론)
     var splitView = false;                 // false=고스트 겹쳐보기(기본) · true=좌우 나눠보기
     var _predGhostMats = [];               // 예측 선박 전용(클론된) 머티리얼 — 고스트 처리 대상
-    var _predEdgeMats = [];                // 예측 헐 EdgesGeometry 외곽선 머티리얼
     var _predGhostReady = false;
     var _HEEL = { deckY: 5.0, half: 8.5 }; // 횡요 사다리 끝점 좌표(라벨 투영용)
     var _setRightPanel = null;             // 우측 패널(시뮬레이션/상세) 상호배타 토글 — load()에서 배선
@@ -25,9 +24,10 @@ var RollViewer = (function () {
     var _underwaterTintEl = null;
     var _savedFog = null;            // 수면 위 fog 복원용 { color, density }
     var SURFACE_Y = 0.4;             // 이 높이보다 카메라가 낮아지면 수중 처리
-    var gltfModelCache = {};   // { type: THREE.Group }
+    var gltfModelCache = {};   // { url: THREE.Group }
     var gltfLoader = null;
-    var useGltfModels = false;  // disabled — only cargo.glb exists; code ships keep all types consistent
+    var _shipCredits = null;   // models/ships/credits.json — 출처가 적힌 GLB 만 쓴다(없으면 코드 모형)
+    var _modelCredit = null;   // 지금 띄운 GLB 의 출처(코드 모형이면 null)
     var composer = null;
     var mainDirLight = null;
     var _fillLight = null;        // module-scoped so the sky-mood switcher can retune them
@@ -71,6 +71,7 @@ var RollViewer = (function () {
     var _sceneScale = 1;           // 배 실제 길이(m) / 30 — 장면은 배를 30 단위로 두고 파도를 이만큼 줄인다(실제 축척)
     var SHIP_SCENE_LEN = 30;       // 정규화한 선체 길이(장면 단위)
     var _hullScale = 1;            // 코드 모형 → 정규화 길이 배율(흘수 오프셋도 같이 키운다)
+    var _draftY = 0.8;             // 흘수선 높이(코드 모형 좌표) — 선종별, ShipBuilders.waterlineY
     var sogSignalLost = false;
 
     var sprayPoints = null;
@@ -529,15 +530,7 @@ var RollViewer = (function () {
         buildSun();   // sunPosition 따라가는 부드러운 태양 (위치 고정 + 톤다운)
         buildWater();
         buildShip(shipType);
-        if (shipGroup) {
-            shipGroupPred = shipGroup.clone(true);
-            shipGroupPred.rotation.order = 'YXZ';   // clone이 상속하지만 명시 (yaw 최외곽 고정)
-            scene.add(shipGroupPred);
-            // 선체 위 attitude 사다리(가로선)는 제거함 — 정밀 각도는 하단 클리노미터가 담당하고,
-            // 3D 무대는 선체가 직접 기우는 모습 + 단일 수평 기준선만으로 깔끔하게 비교한다.
-            // 기본은 고스트 겹쳐보기 — 예측 선박을 반투명 하늘색으로 처리한다.
-            setShipViewMode(!splitView);
-        }
+        if (shipGroup) _clonePredShip();   // 기본은 겹쳐보기 — 예측 선박은 반투명 실루엣
         // 초기 분위기(기본 한낮)에 맞춰 선실 창 발광을 끈다 — 대낮에 불 켜진 창 방지.
         _applyMoodToShipEmissive();
 
@@ -1987,14 +1980,14 @@ var RollViewer = (function () {
     var shipEnvMap = null;
 
     // ── GLTF model loader with fallback ──
-    function loadGltfModel(type, callback) {
+    function loadGltfModel(url, targetLen, callback) {
         var THREE = window.THREE;
         if (!THREE.GLTFLoader) {
             callback(null);
             return;
         }
-        if (gltfModelCache[type]) {
-            callback(gltfModelCache[type].clone());
+        if (gltfModelCache[url]) {
+            callback(gltfModelCache[url].clone());
             return;
         }
 
@@ -2002,7 +1995,6 @@ var RollViewer = (function () {
             gltfLoader = new THREE.GLTFLoader();
         }
 
-        var url = 'models/ships/' + type + '.glb';
         gltfLoader.load(
             url,
             function (gltf) {
@@ -2021,12 +2013,10 @@ var RollViewer = (function () {
                     model.rotation.y = Math.PI / 2;
                 }
 
-                // Normalize scale — target hull length ~20 units
+                // 선체 길이(x)를 코드 모형과 같게 맞춘다
                 box.setFromObject(container);
                 box.getSize(size);
-                var maxDim = Math.max(size.x, size.y, size.z);
-                var scale = 20 / maxDim;
-                model.scale.setScalar(scale);
+                model.scale.setScalar(targetLen / size.x);
 
                 // Recompute after scale, center horizontally, and sink the hull so
                 // the waterline actually cuts it (group origin is the roll pivot)
@@ -2051,12 +2041,12 @@ var RollViewer = (function () {
                     }
                 });
 
-                gltfModelCache[type] = container;
+                gltfModelCache[url] = container;
                 callback(container.clone());
             },
             undefined,
             function (err) {
-                console.warn('GLTF load failed for ' + type + ':', err);
+                console.warn('GLTF load failed for ' + url + ':', err);
                 callback(null);
             }
         );
@@ -2084,647 +2074,6 @@ var RollViewer = (function () {
         shipEnvMap = cubeTexture;
     }
 
-    var _shipMatCache = {};
-    function shipMat(color, opts) {
-        // Cache key from all material params
-        var r = (opts && opts.roughness !== undefined) ? opts.roughness : 0.55;
-        var m = (opts && opts.metalness !== undefined) ? opts.metalness : 0.35;
-        var e = (opts && opts.emissive) ? opts.emissive : '';
-        var ei = (opts && opts.emissiveIntensity) ? opts.emissiveIntensity : 0;
-        var emi = (opts && opts.envMapIntensity !== undefined) ? opts.envMapIntensity : 0.4;
-        var key = color + '|' + r + '|' + m + '|' + e + '|' + ei + '|' + emi;
-        if (_shipMatCache[key]) return _shipMatCache[key];
-
-        var THREE = window.THREE;
-        var params = {
-            color: new THREE.Color(color),
-            roughness: r,
-            metalness: m
-        };
-        if (shipEnvMap) {
-            params.envMap = shipEnvMap;
-            params.envMapIntensity = emi;
-        }
-        if (e) {
-            params.emissive = new THREE.Color(e);
-            params.emissiveIntensity = ei || 0.8;
-        }
-        var mat = new THREE.MeshStandardMaterial(params);
-        _shipMatCache[key] = mat;
-        return mat;
-    }
-
-    function addToShip(mesh) {
-        shipGroup.add(mesh);
-        return mesh;
-    }
-
-    // ── Procedural rust/weathering canvas texture ──
-    var _rustTextureCache = {};
-    function createRustTexture(baseColor, intensity) {
-        var key = baseColor + '|' + intensity;
-        if (_rustTextureCache[key]) return _rustTextureCache[key];
-
-        var THREE = window.THREE;
-        var sz = 256;
-        var canvas = document.createElement('canvas');
-        canvas.width = sz; canvas.height = sz;
-        var ctx = canvas.getContext('2d');
-
-        // Base hull color
-        ctx.fillStyle = baseColor;
-        ctx.fillRect(0, 0, sz, sz);
-
-        // Hull plating seams — horizontal weld lines with staggered vertical joints
-        ctx.fillStyle = '#000000';
-        for (var py = 28; py < sz; py += 44) {
-            ctx.globalAlpha = 0.14;
-            ctx.fillRect(0, py, sz, 1.5);
-            ctx.globalAlpha = 0.06;
-            var stagger = ((py / 44) % 2) * 32;
-            for (var px = stagger; px < sz; px += 64) {
-                ctx.fillRect(px, py - 44, 1.5, 44);
-            }
-        }
-        ctx.globalAlpha = 1.0;
-
-        var rustColors = ['#8B4513', '#A0522D', '#6B3410', '#CD853F', '#D2691E'];
-
-        // Rust patches (elliptical blotches)
-        var patchCount = Math.floor(25 * intensity);
-        for (var i = 0; i < patchCount; i++) {
-            var rx = Math.random() * sz;
-            var ry = Math.random() * sz;
-            var rw = 4 + Math.random() * 18;
-            var rh = 8 + Math.random() * 35;
-            ctx.globalAlpha = 0.08 + Math.random() * 0.25 * intensity;
-            ctx.fillStyle = rustColors[Math.floor(Math.random() * rustColors.length)];
-            ctx.beginPath();
-            ctx.ellipse(rx, ry, rw, rh, Math.random() * Math.PI, 0, Math.PI * 2);
-            ctx.fill();
-        }
-
-        // Vertical rust streaks (water runoff drips)
-        var streakCount = Math.floor(6 * intensity);
-        for (var s = 0; s < streakCount; s++) {
-            var sx = Math.random() * sz;
-            var sy = Math.random() * sz * 0.5;
-            var sw = 1.5 + Math.random() * 3;
-            var sh = 25 + Math.random() * 70;
-            ctx.globalAlpha = 0.12 + Math.random() * 0.18 * intensity;
-            ctx.fillStyle = rustColors[Math.floor(Math.random() * rustColors.length)];
-            ctx.fillRect(sx, sy, sw, sh);
-        }
-
-        // Fine grime/dirt speckle
-        for (var d = 0; d < 150; d++) {
-            ctx.globalAlpha = Math.random() * 0.04 * intensity;
-            ctx.fillStyle = Math.random() > 0.5 ? '#2a2a2a' : '#4a3a2a';
-            ctx.fillRect(Math.random() * sz, Math.random() * sz, 1 + Math.random() * 2, 1 + Math.random() * 2);
-        }
-        ctx.globalAlpha = 1.0;
-
-        var texture = new THREE.CanvasTexture(canvas);
-        texture.wrapS = THREE.RepeatWrapping;
-        texture.wrapT = THREE.RepeatWrapping;
-        _rustTextureCache[key] = texture;
-        return texture;
-    }
-
-    // Rust intensity per ship type
-    var RUST_INTENSITY = {
-        cargo: 0.6, tanker: 0.5, passenger: 0.15,
-        fishing: 0.8, military: 0.12, tug: 0.7, other: 0.4
-    };
-
-    // ── 3-tone hull paint baked onto the height-mapped UV (v: 0=deck → 1=keel) ──
-    // topside(선체색) · boot-topping(흘수선 검은 띠) · anti-fouling(선저 방오도료 빨강)
-    // + 강판 이음새·웨더링. v≈0.72 = 정지 흘수선(빌더가 hull을 y≈3.0로 올리고 물이
-    // 배-공간 y≈0.8 → 갑판연 대비 ~72% 아래). CanvasTexture: x=길이(u), y=높이(v).
-    var BOOTTOP = { top: 0.665, bot: 0.735 };
-    var _hullPaintCache = {};
-    function createHullPaintTexture(baseColor, type, intensity) {
-        var key = baseColor + '|' + type;
-        if (_hullPaintCache[key]) return _hullPaintCache[key];
-        var THREE = window.THREE;
-        var W = 256, H = 256;
-        var cv = document.createElement('canvas');
-        cv.width = W; cv.height = H;
-        var ctx = cv.getContext('2d');
-
-        var bootTop = Math.floor(BOOTTOP.top * H);
-        var bootBot = Math.floor(BOOTTOP.bot * H);
-
-        // 3-tone bands
-        ctx.fillStyle = baseColor;   ctx.fillRect(0, 0, W, bootTop);                 // topside
-        ctx.fillStyle = '#15181c';   ctx.fillRect(0, bootTop, W, bootBot - bootTop); // boot-topping
-        ctx.fillStyle = '#6e2a24';   ctx.fillRect(0, bootBot, W, H - bootBot);       // anti-fouling
-
-        // Plating seams — horizontal weld lines + staggered vertical butt joints
-        ctx.fillStyle = '#000000';
-        for (var py = 20; py < H; py += 30) {
-            ctx.globalAlpha = 0.12; ctx.fillRect(0, py, W, 1);
-            ctx.globalAlpha = 0.05;
-            var stag = ((py / 30) % 2) * 42;
-            for (var px = stag; px < W; px += 84) ctx.fillRect(px, py - 30, 1, 30);
-        }
-        ctx.globalAlpha = 1;
-
-        // Weathering — streaks run down from deck & boot-topping (topside only)
-        var rust = ['#8B4513', '#A0522D', '#6B3410', '#CD853F'];
-        var streaks = Math.floor(14 * intensity);
-        for (var s = 0; s < streaks; s++) {
-            var startBoot = Math.random() < 0.5;
-            var sy = startBoot ? bootTop : Math.random() * bootTop * 0.4;
-            ctx.globalAlpha = 0.10 + Math.random() * 0.16 * intensity;
-            ctx.fillStyle = rust[Math.floor(Math.random() * rust.length)];
-            ctx.fillRect(Math.random() * W, sy, 1 + Math.random() * 2.5, 12 + Math.random() * 46);
-        }
-        var patches = Math.floor(10 * intensity);
-        for (var i = 0; i < patches; i++) {
-            ctx.globalAlpha = 0.06 + Math.random() * 0.14 * intensity;
-            ctx.fillStyle = rust[Math.floor(Math.random() * rust.length)];
-            ctx.beginPath();
-            ctx.ellipse(Math.random() * W, Math.random() * bootTop, 3 + Math.random() * 10, 5 + Math.random() * 16, Math.random() * Math.PI, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        for (var d = 0; d < 120; d++) {
-            ctx.globalAlpha = Math.random() * 0.04 * intensity;
-            ctx.fillStyle = Math.random() > 0.5 ? '#2a2a2a' : '#4a3a2a';
-            ctx.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 2, 1 + Math.random() * 2);
-        }
-        ctx.globalAlpha = 1;
-
-        var tex = new THREE.CanvasTexture(cv);
-        tex.wrapS = THREE.RepeatWrapping;        // tile plating along hull length
-        tex.wrapT = THREE.ClampToEdgeWrapping;   // 3-tone bands map once over height
-        tex.repeat.set(3, 1);
-        tex.anisotropy = 4;
-        _hullPaintCache[key] = tex;
-        return tex;
-    }
-
-    // Grayscale bump — weld seams as shallow grooves so steel reads in relief, not flat paint.
-    var _hullBumpTex = null;
-    function createHullBumpTexture() {
-        if (_hullBumpTex) return _hullBumpTex;
-        var THREE = window.THREE;
-        var W = 256, H = 256;
-        var cv = document.createElement('canvas');
-        cv.width = W; cv.height = H;
-        var ctx = cv.getContext('2d');
-        ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, W, H);
-        for (var py = 20; py < H; py += 30) {
-            ctx.fillStyle = '#4a4a4a'; ctx.fillRect(0, py, W, 1);       // groove
-            ctx.fillStyle = '#a8a8a8'; ctx.fillRect(0, py + 1, W, 1);   // bead
-            var stag = ((py / 30) % 2) * 42;
-            ctx.fillStyle = '#5a5a5a';
-            for (var px = stag; px < W; px += 84) ctx.fillRect(px, py - 30, 1, 30);
-        }
-        for (var d = 0; d < 400; d++) {
-            ctx.globalAlpha = Math.random() * 0.08;
-            ctx.fillStyle = Math.random() > 0.5 ? '#000000' : '#ffffff';
-            ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
-        }
-        ctx.globalAlpha = 1;
-        var tex = new THREE.CanvasTexture(cv);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.repeat.set(3, 1);
-        _hullBumpTex = tex;
-        return tex;
-    }
-
-    function rustHullMat(baseColor, type) {
-        var THREE = window.THREE;
-        var intensity = RUST_INTENSITY[type] || 0.4;
-        var params = {
-            map: createHullPaintTexture(baseColor, type, intensity),
-            bumpMap: createHullBumpTexture(),
-            bumpScale: 0.04,
-            roughness: 0.62,
-            metalness: 0.28,
-            side: THREE.DoubleSide
-        };
-        if (shipEnvMap) {
-            params.envMap = shipEnvMap;
-            params.envMapIntensity = 0.4;
-        }
-        return new THREE.MeshStandardMaterial(params);
-    }
-
-    // ── Corrugated container texture — vertical ribs + grime so boxes read as
-    // real containers instead of flat-shaded toy blocks ──
-    var _containerTexCache = {};
-    function createContainerTexture(baseColor) {
-        if (_containerTexCache[baseColor]) return _containerTexCache[baseColor];
-        var THREE = window.THREE;
-        var w = 128, h = 128;
-        var cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        var ctx = cv.getContext('2d');
-        ctx.fillStyle = baseColor;
-        ctx.fillRect(0, 0, w, h);
-
-        // Vertical corrugation ribs (shadow + highlight pair)
-        for (var x = 0; x < w; x += 8) {
-            ctx.globalAlpha = 0.22;
-            ctx.fillStyle = '#000000';
-            ctx.fillRect(x, 0, 2, h);
-            ctx.globalAlpha = 0.13;
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(x + 4, 0, 2, h);
-        }
-
-        // Grime streaks running down from the roof line
-        ctx.fillStyle = '#1a1a1a';
-        for (var s = 0; s < 5; s++) {
-            ctx.globalAlpha = 0.05 + Math.random() * 0.1;
-            ctx.fillRect(Math.random() * w, 0, 2 + Math.random() * 4, 20 + Math.random() * 60);
-        }
-
-        // Corner-casting frame
-        ctx.globalAlpha = 0.35;
-        ctx.strokeStyle = '#000000';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(0, 0, w, h);
-        ctx.globalAlpha = 1;
-
-        var tex = new THREE.CanvasTexture(cv);
-        _containerTexCache[baseColor] = tex;
-        return tex;
-    }
-
-    // Per-face materials: corrugated sides, plain darker roof/floor.
-    // BoxGeometry face order: +x, -x, +y(top), -y, +z, -z
-    var _containerMatCache = {};
-    function containerMats(baseColor) {
-        if (_containerMatCache[baseColor]) return _containerMatCache[baseColor];
-        var THREE = window.THREE;
-        var side = new THREE.MeshStandardMaterial({
-            map: createContainerTexture(baseColor),
-            roughness: 0.85,
-            metalness: 0.15
-        });
-        var top = new THREE.MeshStandardMaterial({
-            color: new THREE.Color(baseColor).multiplyScalar(0.7),
-            roughness: 0.9,
-            metalness: 0.15
-        });
-        if (shipEnvMap) {
-            side.envMap = shipEnvMap; side.envMapIntensity = 0.2;
-            top.envMap = shipEnvMap; top.envMapIntensity = 0.15;
-        }
-        var mats = [side, side, top, top, side, side];
-        _containerMatCache[baseColor] = mats;
-        return mats;
-    }
-
-
-    // ── Hull identity decals — painted ship name (bow quarters + stern) and
-    // draft marks, rendered as thin planes floating just off the hull plating ──
-    var HULL_DIMS = {
-        cargo:     { length: 17, beam: 3.8, deckY: 3.0, wlY: 1.6 },
-        tanker:    { length: 18, beam: 4.4, deckY: 3.0, wlY: 1.6 },
-        passenger: { length: 18, beam: 5.0, deckY: 3.4, wlY: 1.4 },
-        fishing:   { length: 10, beam: 2.8, deckY: 2.5, wlY: 1.4 },
-        military:  { length: 18, beam: 3.2, deckY: 2.9, wlY: 1.6 },
-        tug:       { length: 8,  beam: 3.6, deckY: 3.0, wlY: 1.6 },
-        other:     { length: 11, beam: 3.2, deckY: 2.8, wlY: 1.5 }
-    };
-
-    function makeTextTexture(text, color, w, h) {
-        var THREE = window.THREE;
-        var cv = document.createElement('canvas');
-        cv.width = w; cv.height = h;
-        var ctx = cv.getContext('2d');
-        var fs = Math.min(h * 0.68, (w * 0.92) / Math.max(text.length, 1) * 1.7);
-        ctx.font = '700 ' + fs.toFixed(0) + "px 'Rajdhani', 'S-CoreDream-6Bold', 'Pretendard Variable', sans-serif";
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.92;
-        ctx.fillText(text, w / 2, h / 2);
-        return new THREE.CanvasTexture(cv);
-    }
-
-    // Draft mark column: depth numbers + gauge ticks, read bottom-up like real marks
-    function makeDraftTexture(color) {
-        var THREE = window.THREE;
-        var cv = document.createElement('canvas');
-        cv.width = 96; cv.height = 256;
-        var ctx = cv.getContext('2d');
-        ctx.font = "700 38px 'JetBrains Mono', 'Pretendard Variable', monospace";
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.85;
-        var levels = [8, 6, 4, 2];
-        for (var i = 0; i < levels.length; i++) {
-            var y = 32 + i * 64;
-            ctx.fillText(String(levels[i]) + 'M', 6, y);
-            ctx.fillRect(64, y - 3, 26, 6);
-        }
-        return new THREE.CanvasTexture(cv);
-    }
-
-    var hullMeshRef = null;   // set by each builder; decals project onto this mesh
-    var _decalProxy = null;   // non-indexed copy — r137 DecalGeometry rejects indexed geometry
-
-    function _getDecalProxy() {
-        var THREE = window.THREE;
-        if (_decalProxy && _decalProxy.userData.src === hullMeshRef) return _decalProxy;
-        var geo = hullMeshRef.geometry.index
-            ? hullMeshRef.geometry.toNonIndexed()
-            : hullMeshRef.geometry;
-        _decalProxy = new THREE.Mesh(geo, hullMeshRef.material);
-        _decalProxy.position.copy(hullMeshRef.position);
-        _decalProxy.rotation.copy(hullMeshRef.rotation);
-        _decalProxy.scale.copy(hullMeshRef.scale);
-        _decalProxy.updateMatrixWorld(true);
-        _decalProxy.userData.src = hullMeshRef;
-        return _decalProxy;
-    }
-
-    // Project a texture onto the hull plating so it hugs the curvature like paint.
-    // Falls back to a floating plane when DecalGeometry isn't loaded.
-    function _projectHullDecal(tex, pos, rotY, w, h) {
-        var THREE = window.THREE;
-        if (THREE.DecalGeometry && hullMeshRef && shipGroup) {
-            var geo = new THREE.DecalGeometry(
-                _getDecalProxy(),
-                new THREE.Vector3(pos.x, pos.y, pos.z),
-                new THREE.Euler(0, rotY, 0),
-                new THREE.Vector3(w, h, 2.0)
-            );
-            var mat = new THREE.MeshStandardMaterial({
-                map: tex,
-                transparent: true,
-                depthWrite: false,
-                polygonOffset: true,
-                polygonOffsetFactor: -4,
-                roughness: 0.7,
-                metalness: 0.1,
-                // Hull triangles have mixed winding (masked by the hull's own
-                // DoubleSide material) — without this the decal gets culled.
-                side: THREE.DoubleSide
-            });
-            addToShip(new THREE.Mesh(geo, mat));
-            return;
-        }
-        var plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), _decalMat(tex));
-        plane.rotation.y = rotY;
-        plane.position.set(pos.x, pos.y, pos.z);
-        addToShip(plane);
-    }
-
-    function _decalMat(tex) {
-        var THREE = window.THREE;
-        return new THREE.MeshStandardMaterial({
-            map: tex,
-            transparent: true,
-            roughness: 0.7,
-            metalness: 0.1,
-            polygonOffset: true,
-            polygonOffsetFactor: -2
-        });
-    }
-
-    function addHullIdentity(THREE, type) {
-        var dims = HULL_DIMS[type] || HULL_DIMS.other;
-        var ship = window.shipDataMap && window.shipDataMap[currentMmsi];
-        var name = (ship && ship.name && ship.name !== 'UNKNOWN') ? String(ship.name).toUpperCase() : null;
-        // Light text on dark hulls, dark text on the pale passenger/military hulls
-        var textColor = (type === 'passenger' || type === 'military') ? '#23303c' : '#e8edf2';
-        var nameY = dims.wlY + (dims.deckY - dims.wlY) * 0.58;
-        var halfZ = dims.beam / 2 + 0.06;
-
-        if (name) {
-            var nameW = Math.min(dims.length * 0.22, 0.42 * name.length + 0.8);
-            var nameH = nameW * 0.26;
-            var tex = makeTextTexture(name, textColor, 512, 96);
-            _projectHullDecal(tex, { x: dims.length * 0.22, y: nameY, z: halfZ }, 0, nameW, nameH);
-            _projectHullDecal(tex, { x: dims.length * 0.22, y: nameY, z: -halfZ }, Math.PI, nameW, nameH);
-            _projectHullDecal(tex, { x: -dims.length / 2 - 0.02, y: nameY, z: 0 }, -Math.PI / 2, nameW * 0.75, nameH * 0.75);
-        }
-
-        // Draft marks — big merchant/naval hulls only. Midship, where the hull is
-        // full-beam (the bow taper slips out of the decal projection box).
-        if (type === 'cargo' || type === 'tanker' || type === 'passenger' || type === 'military') {
-            var dTex = makeDraftTexture(textColor);
-            _projectHullDecal(dTex, { x: 0, y: dims.wlY + 0.2, z: halfZ }, 0, 0.5, 1.4);
-            _projectHullDecal(dTex, { x: 0, y: dims.wlY + 0.2, z: -halfZ }, Math.PI, 0.5, 1.4);
-        }
-    }
-
-    // ── Underwater & stern fittings ──
-    function addPropeller(THREE, x, y, r, z) {
-        var prop = new THREE.Group();
-        var bronze = shipMat('#9c7a45', { metalness: 0.8, roughness: 0.35 });
-        var hubGeo = new THREE.CylinderGeometry(0.12 * r, 0.16 * r, 0.38 * r, 8);
-        hubGeo.rotateZ(Math.PI / 2);
-        prop.add(new THREE.Mesh(hubGeo, bronze));
-        for (var i = 0; i < 4; i++) {
-            var pivot = new THREE.Group();
-            var bladeGeo = new THREE.BoxGeometry(0.05 * r, 0.85 * r, 0.3 * r);
-            var blade = new THREE.Mesh(bladeGeo, bronze);
-            blade.position.y = 0.5 * r;
-            blade.rotation.y = 0.45; // blade pitch
-            pivot.add(blade);
-            pivot.rotation.x = i * Math.PI / 2 + 0.4;
-            prop.add(pivot);
-        }
-        prop.position.set(x, y, z || 0);
-        addToShip(prop);
-    }
-
-    function addBulbousBow(THREE, x, y, scale, color) {
-        var geo = new THREE.SphereGeometry(0.5 * scale, 10, 8);
-        geo.scale(1.9, 0.75, 0.75);
-        addToShip(new THREE.Mesh(geo, shipMat(color, { roughness: 0.6 }))).position.set(x, y, 0);
-    }
-
-    // ── Deck railing helper — stanchions + top bar + middle bar ──
-    function addDeckRailing(THREE, opts) {
-        var startX = opts.startX, endX = opts.endX;
-        var y = opts.y;              // deck surface Y
-        var z = opts.z;              // z position (beam edge)
-        var count = opts.postCount || 7;
-        var height = opts.postHeight || 0.8;
-        var color = opts.color || '#a1a1aa';
-        var length = Math.abs(endX - startX);
-        var midX = (startX + endX) / 2;
-
-        var mat = shipMat(color, { metalness: 0.4, roughness: 0.6 });
-
-        // Stanchions
-        var postGeo = new THREE.CylinderGeometry(0.02, 0.025, height, 4);
-        for (var i = 0; i <= count; i++) {
-            var x = startX + (endX - startX) * i / count;
-            addToShip(new THREE.Mesh(postGeo, mat)).position.set(x, y + height / 2, z);
-        }
-
-        // Top rail bar
-        var topGeo = new THREE.CylinderGeometry(0.015, 0.015, length, 4);
-        topGeo.rotateZ(Math.PI / 2);
-        addToShip(new THREE.Mesh(topGeo, mat)).position.set(midX, y + height, z);
-
-        // Middle rail bar
-        var midGeo = new THREE.CylinderGeometry(0.012, 0.012, length, 4);
-        midGeo.rotateZ(Math.PI / 2);
-        addToShip(new THREE.Mesh(midGeo, mat)).position.set(midX, y + height * 0.5, z);
-    }
-
-    // ── Ship detail helpers ──
-
-    // Bulbous bow — elongated sphere at waterline
-    function addBulbousBow(THREE, bowX, y, radius, color) {
-        var geo = new THREE.SphereGeometry(radius, 12, 8);
-        geo.scale(2.2, 0.7, 0.9);
-        addToShip(new THREE.Mesh(geo, shipMat(color, { roughness: 0.6 }))).position.set(bowX, y, 0);
-    }
-
-    // Anchor — shank + crown + flukes + ring
-    function addAnchor(THREE, x, y, z, scale) {
-        var mat = shipMat('#1a1a1a', { metalness: 0.8, roughness: 0.4 });
-        // Shank
-        addToShip(new THREE.Mesh(new THREE.BoxGeometry(0.05 * scale, 0.7 * scale, 0.05 * scale), mat)).position.set(x, y, z);
-        // Crown bar
-        addToShip(new THREE.Mesh(new THREE.BoxGeometry(0.04 * scale, 0.04 * scale, 0.35 * scale), mat)).position.set(x, y - 0.35 * scale, z);
-        // Flukes
-        var flukeGeo = new THREE.BoxGeometry(0.04 * scale, 0.22 * scale, 0.04 * scale);
-        var f1 = addToShip(new THREE.Mesh(flukeGeo, mat));
-        f1.position.set(x, y - 0.42 * scale, z + 0.15 * scale);
-        f1.rotation.x = 0.6;
-        var f2 = addToShip(new THREE.Mesh(flukeGeo.clone(), mat));
-        f2.position.set(x, y - 0.42 * scale, z - 0.15 * scale);
-        f2.rotation.x = -0.6;
-        // Ring at top
-        var ring = new THREE.TorusGeometry(0.06 * scale, 0.015 * scale, 6, 8);
-        addToShip(new THREE.Mesh(ring, mat)).position.set(x, y + 0.38 * scale, z);
-    }
-
-    // Hawsepipe — hull opening for anchor chain
-    function addHawsepipe(THREE, x, y, z, scale) {
-        var outerGeo = new THREE.CylinderGeometry(0.14 * scale, 0.14 * scale, 0.15 * scale, 8);
-        outerGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(outerGeo, shipMat('#374151', { metalness: 0.6 }))).position.set(x, y, z);
-        var innerGeo = new THREE.CylinderGeometry(0.10 * scale, 0.10 * scale, 0.17 * scale, 8);
-        innerGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(innerGeo, shipMat('#0a0a0a'))).position.set(x, y, z);
-    }
-
-    // Rudder blade + stock
-    function addRudder(THREE, sternX, y, height, color) {
-        var bladeGeo = new THREE.BoxGeometry(0.5, height, 0.06);
-        addToShip(new THREE.Mesh(bladeGeo, shipMat(color, { roughness: 0.7 }))).position.set(sternX, y, 0);
-        var stockGeo = new THREE.CylinderGeometry(0.04, 0.04, height * 0.6, 6);
-        addToShip(new THREE.Mesh(stockGeo, shipMat('#4b5563', { metalness: 0.5 }))).position.set(sternX + 0.1, y + height * 0.5, 0);
-    }
-
-    // Stem bar — vertical edge at bow front
-    function addStemBar(THREE, bowX, yBottom, yTop) {
-        var height = yTop - yBottom;
-        var geo = new THREE.BoxGeometry(0.08, height, 0.08);
-        addToShip(new THREE.Mesh(geo, shipMat('#27272a', { metalness: 0.5 }))).position.set(bowX, yBottom + height / 2, 0);
-    }
-
-    // ── createHullGeometry() — parametric hull with curved cross-section ──
-    function createHullGeometry(THREE, opts) {
-        var L = opts.length, B = opts.beam, D = opts.depth;
-        var bowFine = opts.bowFineness || 1.5;
-        var sternFull = opts.sternFullness || 0.7;
-
-        // Cross-section profile: starboard deck edge → keel
-        // [z_frac (1=halfBeam), y_frac (1=depth)]
-        var hp = [
-            [1.00, 0.00], [1.02, 0.08], [1.00, 0.25],
-            [0.94, 0.42], [0.80, 0.60], [0.55, 0.78],
-            [0.25, 0.92], [0.00, 1.00]
-        ];
-        // Full ring: starboard → keel → port
-        var ring = [];
-        for (var i = 0; i < hp.length; i++) ring.push(hp[i]);
-        for (var i = hp.length - 2; i >= 0; i--) ring.push([-hp[i][0], hp[i][1]]);
-        var NR = ring.length;
-        var NS = 14;
-        var sternX = -(L * 0.45), bowX = L * 0.55;
-        var positions = [];
-        var uvs = [];   // u = station along length(0..1), v = ring height(0=deck edge → 1=keel)
-
-        for (var s = 0; s <= NS; s++) {
-            var t = s / NS;
-            var x = sternX + t * (bowX - sternX);
-            var wf;
-            if (t < 0.3) {
-                wf = sternFull + (1 - sternFull) * Math.pow(t / 0.3, 0.8);
-            } else if (t < 0.55) {
-                wf = 1.0;
-            } else {
-                wf = Math.pow(Math.max(1 - (t - 0.55) / 0.45, 0), bowFine);
-            }
-            wf = Math.max(wf, 0.015);
-            var halfB = B / 2 * wf;
-            var localD = D * Math.min(0.4 + 0.6 * wf / Math.max(sternFull, 0.3), 1.0);
-            for (var r = 0; r < NR; r++) {
-                positions.push(x, -ring[r][1] * localD, ring[r][0] * halfB);
-                uvs.push(t, ring[r][1]);   // v maps hull height → banded 3-tone paint aligns to waterline
-            }
-        }
-        // Triangulate hull surface
-        var indices = [];
-        for (var s = 0; s < NS; s++) {
-            for (var r = 0; r < NR - 1; r++) {
-                var a = s * NR + r, b = a + 1;
-                var c = (s + 1) * NR + r, d = c + 1;
-                indices.push(a, c, b);
-                indices.push(b, c, d);
-            }
-        }
-        // Close the deck (top) — span starboard deck-edge(r=0) to port deck-edge(r=NR-1)
-        // so the hull is a solid, not an open trough. Hidden under the deck box where it
-        // covers; fills the exposed bow/stern gaps so you can't see into a hollow shell.
-        for (var ds = 0; ds < NS; ds++) {
-            var da = ds * NR + 0, db = ds * NR + (NR - 1);
-            var dc = (ds + 1) * NR + 0, dd = (ds + 1) * NR + (NR - 1);
-            indices.push(da, dc, db);
-            indices.push(db, dc, dd);
-        }
-        // Close stern face
-        var sci = positions.length / 3;
-        positions.push(sternX, -D * sternFull * 0.5, 0);
-        uvs.push(0, 0.5);   // transom centre — mid-height
-        for (var r = 0; r < NR - 1; r++) indices.push(r + 1, r, sci);
-        indices.push(0, NR - 1, sci);   // close the top wedge — the open "V" between the deck edges
-
-        // Bow cap — the forward ring collapses to a thin slit; fan it to a bow-tip centre
-        var bowBase = NS * NR;
-        var bci = positions.length / 3;
-        positions.push(bowX, -D * 0.41 * 0.5, 0);
-        uvs.push(1, 0.5);
-        for (var br = 0; br < NR - 1; br++) indices.push(bowBase + br, bowBase + br + 1, bci);
-        indices.push(bowBase + (NR - 1), bowBase + 0, bci);
-
-        var geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-        geo.setIndex(indices);
-        geo.computeVertexNormals();
-        return geo;
-    }
-
-    // Waterline stripe — red band at hull waterline
-    function addWaterline(THREE, hullLength, hullWidth, yPos) {
-        var stripeGeo = new THREE.BoxGeometry(hullLength * 0.85, 0.15, hullWidth + 0.05);
-        var stripe = new THREE.Mesh(stripeGeo, shipMat('#991b1b', { roughness: 0.8, metalness: 0.1, envMapIntensity: 0.1 }));
-        stripe.position.set(0, yPos, 0);
-        addToShip(stripe);
-    }
-
-    // ── buildSpray() — bow spray particle system ──
-    // ── buildSpray() — sea mist / fog particle system ──
-    // ── buildSpray() — 선수 포말 입자(정상 bow wave + 슬램 스프레이). sprayPoints는 매 프레임
-    //    shipWorldPos에 부착되고 좌표는 선체-로컬. 입자는 뱃머리에서 솟구쳐 중력으로 떨어진다. ──
     function buildSpray() {
         // 뱃머리 물보라·슬램 스프레이 비활성화 — 흰 포말이 인위적으로 보여 사용자 요청으로 제거.
         // sprayPoints를 만들지 않으면 호출부(if(sprayPoints))와 animateSpray가 자동으로 스킵된다.
@@ -3110,33 +2459,6 @@ var RollViewer = (function () {
         waterMesh.material.uniforms['time'].value = time * speed;
     }
 
-    // ── buildShip(type) — high-quality ship model per type ──
-    // ── buildCodeShip(type, color) — procedural geometry fallback ──
-    function buildCodeShip(type, color) {
-        var THREE = window.THREE;
-        switch (type) {
-            case 'tanker': buildTanker(THREE, color); break;
-            case 'cargo': buildCargo(THREE, color); break;
-            case 'passenger': buildPassenger(THREE, color); break;
-            case 'fishing': buildFishing(THREE, color); break;
-            case 'military': buildMilitary(THREE, color); break;
-            case 'tug': buildTug(THREE, color); break;
-            default: buildGenericShip(THREE, color); break;
-        }
-
-        // Waterline red stripe per ship type
-        var wlMap = {
-            tanker: [16, 4.2, 1.6], cargo: [14, 3.8, 1.6], passenger: [16, 4.5, 1.4],
-            fishing: [8, 2.8, 1.4], military: [14, 3.2, 1.6], tug: [6, 3.2, 1.6], other: [10, 3.2, 1.5]
-        };
-        var wl = wlMap[type] || wlMap['other'];
-        addWaterline(THREE, wl[0], wl[1], wl[2]);
-
-        // Painted name + draft marks from the selected ship's AIS data
-        addHullIdentity(THREE, type);
-    }
-
-    // 파도(m)를 배 길이에 맞춘 장면 축척으로 — 큰 배일수록 같은 파도가 상대적으로 작다
     function _buildWaves() {
         return window.Gerstner ? RollPhysics.scaleWaves(Gerstner.buildWaves(_visualWeather()), _sceneScale) : [];
     }
@@ -3150,7 +2472,25 @@ var RollViewer = (function () {
         group.scale.setScalar(_hullScale);
     }
 
-    // ── buildShip(type) — GLTF model with code-based fallback ──
+    function _loadCredits(cb) {
+        if (_shipCredits) return cb(_shipCredits);
+        fetch('models/ships/credits.json')
+            .then(function (r) { return r.ok ? r.json() : {}; })
+            .catch(function () { return {}; })
+            .then(function (c) { _shipCredits = c || {}; cb(_shipCredits); });
+    }
+
+    // 예측 선박은 실제 선박의 복제 — 모형이 바뀌면 다시 복제해 고스트로 만든다
+    function _clonePredShip() {
+        if (shipGroupPred) scene.remove(shipGroupPred);
+        shipGroupPred = shipGroup.clone(true);
+        shipGroupPred.rotation.order = 'YXZ';   // clone이 상속하지만 명시 (yaw 최외곽 고정)
+        scene.add(shipGroupPred);
+        _predGhostReady = false;
+        setShipViewMode(!splitView);
+    }
+
+    // ── buildShip(type) — 코드 모형을 바로 띄우고, 출처가 있는 GLB 가 있으면 받아서 바꾼다 ──
     function buildShip(type) {
         var THREE = window.THREE;
         var color = (window.SHIP_COLORS && window.SHIP_COLORS[type]) || '#6b7280';
@@ -3163,38 +2503,26 @@ var RollViewer = (function () {
         // (yaw=0에서는 'XYZ'와 수학적으로 동일 → 정면파 케이스는 불변.)
         shipGroup.rotation.order = 'YXZ';
 
-        // Always build code model first (shown while GLTF loads)
-        buildCodeShip(type, color);
+        var ship = window.shipDataMap && window.shipDataMap[currentMmsi];
+        ShipBuilders.setEnvMap(shipEnvMap);
+        var codeModel = ShipBuilders.buildShipModel(type, color, ship && ship.name, ship);
+        shipGroup.add(codeModel);
         _normalizeShipLength(shipGroup);
 
-        // Attempt GLTF load
-        if (useGltfModels) {
-            loadGltfModel(type, function (model) {
-                if (model && shipGroup) {
-                    // Remove code model children, keep lights
-                    var toRemove = [];
-                    shipGroup.children.forEach(function (child) {
-                        if (child.isMesh) toRemove.push(child);
-                    });
-                    toRemove.forEach(function (child) {
-                        shipGroup.remove(child);
-                        if (child.geometry) child.geometry.dispose();
-                        if (child.material) child.material.dispose();
-                    });
-
-                    // Add GLTF model
-                    shipGroup.add(model);
-
-                    // Re-enable shadows
-                    shipGroup.traverse(function (child) {
-                        if (child.isMesh) {
-                            child.castShadow = true;
-                            child.receiveShadow = true;
-                        }
-                    });
-                }
+        _modelCredit = null;
+        var group = shipGroup;
+        _loadCredits(function (credits) {
+            var m = ShipBuilders.modelFor(type, credits);
+            if (!m) return;
+            loadGltfModel(m.url, SHIP_SCENE_LEN / _hullScale, function (model) {
+                if (!model || shipGroup !== group) return;   // 그사이 다른 배로 바뀜
+                group.remove(codeModel);
+                codeModel.traverse(function (o) { if (o.geometry) o.geometry.dispose(); });
+                group.add(model);
+                _modelCredit = m.credit;
+                if (shipGroupPred) _clonePredShip();
             });
-        }
+        });
 
         // Rim light
         var rimLight = new THREE.DirectionalLight(0x88aacc, 0.6);
@@ -3211,7 +2539,8 @@ var RollViewer = (function () {
 
         buildNavLights(type);
 
-        shipGroup.position.y = -0.8 * _hullScale;
+        _draftY = ShipBuilders.waterlineY(type);
+        shipGroup.position.y = -_draftY * _hullScale;
         scene.add(shipGroup);
     }
 
@@ -3252,11 +2581,13 @@ var RollViewer = (function () {
         ctx.fillRect(0, 0, 32, 32);
         var glowTex = new THREE.CanvasTexture(canvas);
 
+        // 현등은 선체 폭이 꽉 찬 중앙부 현측에 — 선수 쪽은 선체가 가늘어 등이 허공에 뜬다
+        var sideZ = d.beam * ShipBuilders.beamScale(type) + 0.05;
         var lights = [
             // Port (left) — red
-            { color: 0xff0022, x: d.bow * 0.6, y: d.deck + 0.5, z: d.beam, glow: 0xff2222 },
+            { color: 0xff0022, x: 0, y: d.deck + 0.5, z: sideZ, glow: 0xff2222 },
             // Starboard (right) — green
-            { color: 0x00ff44, x: d.bow * 0.6, y: d.deck + 0.5, z: -d.beam, glow: 0x22ff44 },
+            { color: 0x00ff44, x: 0, y: d.deck + 0.5, z: -sideZ, glow: 0x22ff44 },
             // Stern — white
             { color: 0xfff8e0, x: d.stern + 0.5, y: d.deck + 0.5, z: 0, glow: 0xfff8e0 },
             // Masthead — white
@@ -3297,768 +2628,7 @@ var RollViewer = (function () {
     }
 
     // ── Tanker: 낮고 긴 선체, 파이프라인, 매니폴드, 탱크돔, 캣워크 ──
-    function buildTanker(THREE, color) {
-        // Hull — parametric curved cross-section with weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 18, beam: 4.4, depth: 3.0,
-            bowFineness: 1.0, sternFullness: 0.8
-        });
-        var hullMat = rustHullMat('#5d3328', 'tanker');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 3.0, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        // Painted deck green — classic tanker working deck
-        var deckGeo = new THREE.BoxGeometry(16, 0.2, 4.2);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#46594c', { roughness: 0.8 }))).position.set(0, 3.0, 0);
-
-        // Tank dome tops (spherical caps)
-        for (var td = -2; td <= 2; td++) {
-            var domeGeo = new THREE.SphereGeometry(1.4, 12, 6, 0, Math.PI * 2, 0, Math.PI / 3);
-            addToShip(new THREE.Mesh(domeGeo, shipMat('#c9ced3', { roughness: 0.7, metalness: 0.3 }))).position.set(td * 3, 3.1, 0);
-        }
-
-        // Catwalk (elevated walkway along centerline)
-        var catwalkGeo = new THREE.BoxGeometry(14, 0.06, 0.4);
-        addToShip(new THREE.Mesh(catwalkGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(0, 3.8, 0);
-        for (var cs = -3; cs <= 3; cs++) {
-            var csGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.7, 4);
-            addToShip(new THREE.Mesh(csGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(cs * 2, 3.45, 0);
-        }
-
-        // Pipelines (3 parallel)
-        for (var p = -1; p <= 1; p++) {
-            var pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 12, 8);
-            pipeGeo.rotateZ(Math.PI / 2);
-            addToShip(new THREE.Mesh(pipeGeo, shipMat('#71717a', { metalness: 0.6 }))).position.set(0, 3.3, p * 1.2);
-        }
-
-        var manifoldGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 12);
-        addToShip(new THREE.Mesh(manifoldGeo, shipMat('#52525b', { metalness: 0.7 }))).position.set(0, 3.5, 0);
-
-        for (var r = -1; r <= 1; r++) {
-            var riserGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6);
-            addToShip(new THREE.Mesh(riserGeo, shipMat('#71717a', { metalness: 0.6 }))).position.set(0, 3.5, r * 1.2);
-        }
-
-        // Vent pipes (PV valves on each tank)
-        for (var vp = -2; vp <= 2; vp++) {
-            var ventGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.0, 6);
-            addToShip(new THREE.Mesh(ventGeo, shipMat('#a1a1aa', { metalness: 0.4 }))).position.set(vp * 3, 4.0, 1.5);
-            var capGeo = new THREE.CylinderGeometry(0.12, 0.08, 0.15, 6);
-            addToShip(new THREE.Mesh(capGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(vp * 3, 4.55, 1.5);
-        }
-
-        // Bridge (multi-layer) — white accommodation block
-        var bridgeGeo = new THREE.BoxGeometry(3.5, 2.0, 3.5);
-        addToShip(new THREE.Mesh(bridgeGeo, shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 4.0, 0);
-        var bridgeUpperGeo = new THREE.BoxGeometry(3.0, 1.0, 3.2);
-        addToShip(new THREE.Mesh(bridgeUpperGeo, shipMat('#e3e9ee', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 5.5, 0);
-
-        // Bridge wings
-        var wingGeo = new THREE.BoxGeometry(1.0, 0.8, 0.6);
-        addToShip(new THREE.Mesh(wingGeo, shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 5.4, 2.2);
-        addToShip(new THREE.Mesh(wingGeo.clone(), shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 5.4, -2.2);
-
-        // Windows (front + sides)
-        var winGeo = new THREE.BoxGeometry(0.1, 0.5, 2.8);
-        addToShip(new THREE.Mesh(winGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.8 }))).position.set(-3.7, 5.5, 0);
-        var winSideGeo = new THREE.BoxGeometry(2.5, 0.4, 0.08);
-        addToShip(new THREE.Mesh(winSideGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-5.5, 5.5, 1.62);
-        addToShip(new THREE.Mesh(winSideGeo.clone(), shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-5.5, 5.5, -1.62);
-
-        // Funnel with cap
-        var funnelGeo = new THREE.CylinderGeometry(0.4, 0.5, 2.2, 8);
-        addToShip(new THREE.Mesh(funnelGeo, shipMat('#27272a'))).position.set(-6.5, 5.5, 0);
-        var stripeGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.3, 8);
-        addToShip(new THREE.Mesh(stripeGeo, shipMat(color))).position.set(-6.5, 5.8, 0);
-        var fCapGeo = new THREE.CylinderGeometry(0.45, 0.38, 0.2, 8);
-        addToShip(new THREE.Mesh(fCapGeo, shipMat('#1e1e1e'))).position.set(-6.5, 6.65, 0);
-
-        // Mast with radar
-        var mastGeo = new THREE.CylinderGeometry(0.04, 0.06, 3, 6);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(-5.5, 7.5, 0);
-        var radarGeo = new THREE.BoxGeometry(1.5, 0.06, 0.3);
-        addToShip(new THREE.Mesh(radarGeo, shipMat('#94a3b8', { metalness: 0.4 }))).position.set(-5.5, 8.8, 0);
-
-        // Deck railing (port & starboard)
-        addDeckRailing(THREE, { startX: -6.6, endX: 7, y: 3.1, z: 2.1, postCount: 7, postHeight: 0.8 });
-        addDeckRailing(THREE, { startX: -6.6, endX: 7, y: 3.1, z: -2.1, postCount: 7, postHeight: 0.8 });
-
-        // Bow mooring bollards
-        var bowBollardGeo = new THREE.CylinderGeometry(0.1, 0.12, 0.3, 8);
-        addToShip(new THREE.Mesh(bowBollardGeo, shipMat('#4b5563', { metalness: 0.6 }))).position.set(7, 3.2, 0.6);
-        addToShip(new THREE.Mesh(bowBollardGeo.clone(), shipMat('#4b5563', { metalness: 0.6 }))).position.set(7, 3.2, -0.6);
-
-        // Stem bar
-        addStemBar(THREE, 10.5, 1.2, 3.2);
-        // Anchors + hawsepipes (port & starboard)
-        addAnchor(THREE, 8.5, 2.0, 2.0, 1.0);
-        addHawsepipe(THREE, 8.8, 2.6, 2.0, 1.0);
-        addAnchor(THREE, 8.5, 2.0, -2.0, 1.0);
-        addHawsepipe(THREE, 8.8, 2.6, -2.0, 1.0);
-        // Rudder
-        addRudder(THREE, -8.8, 0.8, 1.8, color);
-        // Propeller + bulbous bow (kept deep so it only hints through the water)
-        addPropeller(THREE, -8.2, 0.8, 1.0);
-        addBulbousBow(THREE, 9.2, 0.5, 1.1, '#5d3328');
-    }
-
-    // ── Cargo: 컨테이너 적재, 크레인, 높은 브릿지, 래싱브릿지, 레일링 ──
-    function buildCargo(THREE, color) {
-        // Hull — parametric curved cross-section with weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 17, beam: 3.8, depth: 3.0,
-            bowFineness: 1.3, sternFullness: 0.7
-        });
-        var hullMat = rustHullMat('#2c3e50', 'cargo');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 3.0, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        var deckGeo = new THREE.BoxGeometry(15, 0.2, 3.8);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#3f3f46'))).position.set(0.5, 3.0, 0);
-
-        // Hold covers (flat panels between container bays)
-        var holdCoverGeo = new THREE.BoxGeometry(1.4, 0.08, 3.4);
-        for (var hc = 0; hc < 4; hc++) {
-            addToShip(new THREE.Mesh(holdCoverGeo, shipMat('#52525b', { roughness: 0.7 }))).position.set(3.5 - hc * 2, 3.15, 0);
-        }
-
-        // Containers with lashing rods (visible gaps between) — weathered
-        // shipping-line tones, not saturated web colors
-        var containerColors = ['#9b3b2e', '#27506e', '#3a5f47', '#b06a28', '#5b6068', '#6e3f4a'];
-        var rows = [
-            { x: 3.5, layers: 3 },
-            { x: 1.5, layers: 2 },
-            { x: -0.5, layers: 3 },
-            { x: -2.5, layers: 2 }
-        ];
-
-        rows.forEach(function (row) {
-            for (var layer = 0; layer < row.layers; layer++) {
-                for (var z = -1; z <= 1; z++) {
-                    var cGeo = new THREE.BoxGeometry(1.6, 0.9, 1.1);
-                    var cColor = containerColors[Math.floor(Math.random() * containerColors.length)];
-                    var container = new THREE.Mesh(cGeo, containerMats(cColor));
-                    container.position.set(row.x, 3.6 + layer * 0.95, z * 1.2);
-                    addToShip(container);
-                }
-            }
-            // Lashing bridge between container stacks
-            var lashGeo = new THREE.BoxGeometry(0.15, 0.6, 3.6);
-            addToShip(new THREE.Mesh(lashGeo, shipMat('#fbbf24', { metalness: 0.4 }))).position.set(row.x + 0.9, 3.5, 0);
-        });
-
-        // Crane pair (A-frame style)
-        var craneBaseGeo = new THREE.BoxGeometry(0.3, 3, 0.3);
-        addToShip(new THREE.Mesh(craneBaseGeo, shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-4, 4.5, 1.2);
-        addToShip(new THREE.Mesh(craneBaseGeo.clone(), shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-4, 4.5, -1.2);
-        // Cross beam
-        var crossGeo = new THREE.BoxGeometry(0.15, 0.15, 2.4);
-        addToShip(new THREE.Mesh(crossGeo, shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-4, 5.8, 0);
-
-        var craneBoomGeo = new THREE.CylinderGeometry(0.08, 0.1, 4, 6);
-        craneBoomGeo.rotateZ(Math.PI / 4);
-        addToShip(new THREE.Mesh(craneBoomGeo, shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-3, 6.5, 0);
-        // Crane cable
-        var cableGeo = new THREE.CylinderGeometry(0.015, 0.015, 3, 4);
-        addToShip(new THREE.Mesh(cableGeo, shipMat('#71717a'))).position.set(-1.8, 5.8, 0);
-
-        // Bridge (multi-deck) — white accommodation block, like real ships
-        var bridgeLowerGeo = new THREE.BoxGeometry(3, 2.5, 3.5);
-        addToShip(new THREE.Mesh(bridgeLowerGeo, shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 4.3, 0);
-        var bridgeUpperGeo = new THREE.BoxGeometry(2.5, 1.2, 3.2);
-        addToShip(new THREE.Mesh(bridgeUpperGeo, shipMat('#e3e9ee', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 6.2, 0);
-
-        // Bridge wings
-        var bWingGeo = new THREE.BoxGeometry(0.8, 0.6, 0.5);
-        addToShip(new THREE.Mesh(bWingGeo, shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 6.1, 2.1);
-        addToShip(new THREE.Mesh(bWingGeo.clone(), shipMat('#d6dde3', { roughness: 0.6, metalness: 0.15 }))).position.set(-5.5, 6.1, -2.1);
-
-        // Windows (front + sides)
-        var winGeo = new THREE.BoxGeometry(0.1, 0.6, 2.8);
-        addToShip(new THREE.Mesh(winGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.8 }))).position.set(-3.95, 6.2, 0);
-        var winSideGeo = new THREE.BoxGeometry(2.0, 0.4, 0.08);
-        addToShip(new THREE.Mesh(winSideGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-5.5, 6.2, 1.62);
-        addToShip(new THREE.Mesh(winSideGeo.clone(), shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-5.5, 6.2, -1.62);
-
-        // Funnel with cap — red body, black cap (classic livery)
-        var funnelGeo = new THREE.CylinderGeometry(0.35, 0.45, 2, 8);
-        addToShip(new THREE.Mesh(funnelGeo, shipMat('#a63d35', { roughness: 0.6 }))).position.set(-6.5, 6.5, 0);
-        var fCapGeo = new THREE.CylinderGeometry(0.4, 0.33, 0.2, 8);
-        addToShip(new THREE.Mesh(fCapGeo, shipMat('#1e1e1e'))).position.set(-6.5, 7.55, 0);
-
-        // Mast with radar
-        var mastGeo = new THREE.CylinderGeometry(0.04, 0.06, 2.5, 6);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(-5.5, 8.0, 0);
-        var radarGeo = new THREE.BoxGeometry(1.2, 0.06, 0.25);
-        addToShip(new THREE.Mesh(radarGeo, shipMat('#94a3b8', { metalness: 0.4 }))).position.set(-5.5, 9.1, 0);
-
-        // Deck railing
-        addDeckRailing(THREE, { startX: -6, endX: 6, y: 3.1, z: 1.9, postCount: 7, postHeight: 0.7 });
-        addDeckRailing(THREE, { startX: -6, endX: 6, y: 3.1, z: -1.9, postCount: 7, postHeight: 0.7 });
-
-        // Bow bollards
-        var bowBollardGeo = new THREE.CylinderGeometry(0.08, 0.1, 0.25, 8);
-        addToShip(new THREE.Mesh(bowBollardGeo, shipMat('#4b5563', { metalness: 0.6 }))).position.set(6, 3.2, 0.5);
-        addToShip(new THREE.Mesh(bowBollardGeo.clone(), shipMat('#4b5563', { metalness: 0.6 }))).position.set(6, 3.2, -0.5);
-
-        // Stem bar
-        addStemBar(THREE, 9.5, 1.2, 3.2);
-        // Anchors + hawsepipes
-        addAnchor(THREE, 7.5, 2.0, 1.8, 1.0);
-        addHawsepipe(THREE, 7.8, 2.6, 1.8, 1.0);
-        addAnchor(THREE, 7.5, 2.0, -1.8, 1.0);
-        addHawsepipe(THREE, 7.8, 2.6, -1.8, 1.0);
-        // Rudder
-        addRudder(THREE, -7.8, 0.8, 1.6, color);
-        // Propeller + bulbous bow (kept deep so it only hints through the water)
-        addPropeller(THREE, -7.3, 0.8, 0.9);
-        addBulbousBow(THREE, 8.7, 0.5, 1.0, '#2c3e50');
-    }
-
-    // ── Passenger: 다층 데크, 넓은 상부구조, 큰 펀넬, 구명정, 레이더돔 ──
-    function buildPassenger(THREE, color) {
-        // Hull — parametric curved cross-section, elegant with light weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 18, beam: 5.0, depth: 3.0,
-            bowFineness: 1.5, sternFullness: 0.6
-        });
-        var hullMat = rustHullMat('#f8fafc', 'passenger');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 3.4, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        // Multi-deck superstructure with window strips
-        var deckWidths = [13, 12, 10, 8];
-        var deckDepths = [4.5, 4.0, 3.5, 2.8];
-        for (var d = 0; d < 4; d++) {
-            var dGeo = new THREE.BoxGeometry(deckWidths[d], 1.0, deckDepths[d]);
-            var deck = new THREE.Mesh(dGeo, shipMat('#e2e8f0', { roughness: 0.6 }));
-            deck.position.set(-0.5 + d * 0.3, 3.4 + d * 1.05, 0);
-            addToShip(deck);
-
-            var winStripGeo = new THREE.BoxGeometry(deckWidths[d] - 1, 0.15, deckDepths[d] + 0.02);
-            var winStrip = new THREE.Mesh(winStripGeo, shipMat('#fbbf24', { emissive: '#fbbf24', emissiveIntensity: 0.5, roughness: 0.3 }));
-            winStrip.position.set(-0.5 + d * 0.3, 3.7 + d * 1.05, 0);
-            addToShip(winStrip);
-
-            // Deck railing per level (port & starboard)
-            var rlX = -0.5 + d * 0.3;
-            var rlY = 3.9 + d * 1.05;
-            addDeckRailing(THREE, { startX: rlX - 4, endX: rlX + 4, y: rlY, z: deckDepths[d] / 2 + 0.02, postCount: 5, postHeight: 0.5, color: '#d4d4d8' });
-            addDeckRailing(THREE, { startX: rlX - 4, endX: rlX + 4, y: rlY, z: -deckDepths[d] / 2 - 0.02, postCount: 5, postHeight: 0.5, color: '#d4d4d8' });
-        }
-
-        // Lifeboat davits (port & starboard, 3 per side on deck 2)
-        var lifeboatGeo = new THREE.CylinderGeometry(0.15, 0.2, 1.2, 8);
-        lifeboatGeo.rotateZ(Math.PI / 2);
-        for (var lb = 0; lb < 3; lb++) {
-            var lbPort = new THREE.Mesh(lifeboatGeo, shipMat('#f97316', { roughness: 0.7 }));
-            lbPort.position.set(-2 + lb * 2.5, 5.0, 2.3);
-            addToShip(lbPort);
-            var lbStbd = new THREE.Mesh(lifeboatGeo.clone(), shipMat('#f97316', { roughness: 0.7 }));
-            lbStbd.position.set(-2 + lb * 2.5, 5.0, -2.3);
-            addToShip(lbStbd);
-            // Davit arms
-            var davitGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.0, 4);
-            addToShip(new THREE.Mesh(davitGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(-2 + lb * 2.5, 5.6, 2.1);
-            addToShip(new THREE.Mesh(davitGeo.clone(), shipMat('#71717a', { metalness: 0.5 }))).position.set(-2 + lb * 2.5, 5.6, -2.1);
-        }
-
-        // Bridge
-        var bridgeGeo = new THREE.BoxGeometry(3, 1.5, 2.5);
-        addToShip(new THREE.Mesh(bridgeGeo, shipMat('#cbd5e1'))).position.set(-1, 8.2, 0);
-        // Bridge wings
-        var bwGeo = new THREE.BoxGeometry(0.8, 0.6, 0.5);
-        addToShip(new THREE.Mesh(bwGeo, shipMat('#cbd5e1'))).position.set(-1, 8.2, 1.7);
-        addToShip(new THREE.Mesh(bwGeo.clone(), shipMat('#cbd5e1'))).position.set(-1, 8.2, -1.7);
-
-        var winGeo = new THREE.BoxGeometry(3.02, 0.4, 2.52);
-        addToShip(new THREE.Mesh(winGeo, shipMat('#0ea5e9', { emissive: '#0ea5e9', emissiveIntensity: 0.8 }))).position.set(-1, 8.5, 0);
-
-        // Funnel (large, iconic)
-        var funnelGeo = new THREE.CylinderGeometry(0.6, 0.8, 3, 12);
-        addToShip(new THREE.Mesh(funnelGeo, shipMat(color))).position.set(-3, 8.5, 0);
-        var topGeo = new THREE.CylinderGeometry(0.7, 0.6, 0.5, 12);
-        addToShip(new THREE.Mesh(topGeo, shipMat('#1e293b'))).position.set(-3, 10.1, 0);
-
-        // Radar dome on top of bridge
-        var radarDomeGeo = new THREE.SphereGeometry(0.4, 12, 8);
-        addToShip(new THREE.Mesh(radarDomeGeo, shipMat('#e2e8f0', { roughness: 0.3 }))).position.set(-1, 9.3, 0);
-
-        // Mast with antennae
-        var mastGeo = new THREE.CylinderGeometry(0.04, 0.06, 2, 6);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(-1, 10.0, 0);
-        var antGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.6, 4);
-        antGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(antGeo, shipMat('#a1a1aa'))).position.set(-1, 10.8, 0);
-
-        // Pool area on top deck (cyan rectangle)
-        var poolGeo = new THREE.BoxGeometry(1.5, 0.05, 1.2);
-        addToShip(new THREE.Mesh(poolGeo, shipMat('#22d3ee', { emissive: '#22d3ee', emissiveIntensity: 0.3, roughness: 0.2 }))).position.set(2, 7.6, 0);
-
-        // Bow mooring
-        var bowBollGeo = new THREE.CylinderGeometry(0.08, 0.1, 0.25, 8);
-        addToShip(new THREE.Mesh(bowBollGeo, shipMat('#4b5563', { metalness: 0.6 }))).position.set(7.5, 3.1, 0.5);
-        addToShip(new THREE.Mesh(bowBollGeo.clone(), shipMat('#4b5563', { metalness: 0.6 }))).position.set(7.5, 3.1, -0.5);
-
-        // Stem bar
-        addStemBar(THREE, 10.5, 1.0, 3.2);
-        // Anchors + hawsepipes
-        addAnchor(THREE, 8.5, 2.0, 2.2, 0.9);
-        addHawsepipe(THREE, 8.8, 2.6, 2.2, 0.9);
-        addAnchor(THREE, 8.5, 2.0, -2.2, 0.9);
-        addHawsepipe(THREE, 8.8, 2.6, -2.2, 0.9);
-        // Rudder
-        addRudder(THREE, -7.8, 0.6, 1.6, '#cbd5e1');
-        // Propeller + bulbous bow (kept deep so it only hints through the water)
-        addPropeller(THREE, -8.2, 0.8, 1.0);
-        addBulbousBow(THREE, 9.2, 0.5, 1.1, '#f8fafc');
-    }
-
-    // ── Fishing: 작은 선체, 아웃리거/붐, 마스트, A프레임, 그물드럼, 항해등 ──
-    function buildFishing(THREE, color) {
-        // Hull — parametric curved cross-section with heavy weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 10, beam: 2.8, depth: 2.0,
-            bowFineness: 1.5, sternFullness: 0.8
-        });
-        var hullMat = rustHullMat('#2c5f94', 'fishing');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 2.5, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        var deckGeo = new THREE.BoxGeometry(8, 0.15, 2.8);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#4b5563'))).position.set(0.5, 2.5, 0);
-
-        // Bulwark (raised hull edges)
-        var bulwarkGeo = new THREE.BoxGeometry(7, 0.4, 0.08);
-        addToShip(new THREE.Mesh(bulwarkGeo, shipMat('#cbd5e1', { roughness: 0.7 }))).position.set(0.5, 2.8, 1.4);
-        addToShip(new THREE.Mesh(bulwarkGeo.clone(), shipMat('#cbd5e1', { roughness: 0.7 }))).position.set(0.5, 2.8, -1.4);
-
-        // Bridge (with roof) — white wheelhouse
-        var bridgeGeo = new THREE.BoxGeometry(2, 1.8, 2);
-        addToShip(new THREE.Mesh(bridgeGeo, shipMat('#dde3e8', { roughness: 0.65 }))).position.set(-2, 3.5, 0);
-        var roofGeo = new THREE.BoxGeometry(2.2, 0.1, 2.2);
-        addToShip(new THREE.Mesh(roofGeo, shipMat('#52525b'))).position.set(-2, 4.45, 0);
-
-        // Windows (front + sides)
-        var winGeo = new THREE.BoxGeometry(0.1, 0.35, 1.5);
-        addToShip(new THREE.Mesh(winGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.8 }))).position.set(-0.95, 3.7, 0);
-        var winSideGeo = new THREE.BoxGeometry(1.2, 0.3, 0.08);
-        addToShip(new THREE.Mesh(winSideGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-2, 3.7, 1.02);
-        addToShip(new THREE.Mesh(winSideGeo.clone(), shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-2, 3.7, -1.02);
-
-        // Mast
-        var mastGeo = new THREE.CylinderGeometry(0.04, 0.06, 5, 6);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(0, 5.0, 0);
-
-        // Navigation light on mast top
-        var navLightGeo = new THREE.SphereGeometry(0.08, 6, 6);
-        addToShip(new THREE.Mesh(navLightGeo, shipMat('#22c55e', { emissive: '#22c55e', emissiveIntensity: 1.0 }))).position.set(0, 7.5, 0);
-
-        // Cross-tree on mast
-        var crossTreeGeo = new THREE.CylinderGeometry(0.02, 0.02, 1.5, 4);
-        crossTreeGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(crossTreeGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(0, 6.5, 0);
-
-        // Outrigger booms — thick enough to read in silhouette
-        var boomGeo = new THREE.CylinderGeometry(0.06, 0.09, 5, 6);
-        var boom1 = new THREE.Mesh(boomGeo, shipMat('#9ca3af', { metalness: 0.5 }));
-        boom1.position.set(0, 5.5, 1.5);
-        boom1.rotation.x = -0.5;
-        boom1.rotation.z = 0.3;
-        addToShip(boom1);
-
-        var boom2 = new THREE.Mesh(boomGeo.clone(), shipMat('#9ca3af', { metalness: 0.5 }));
-        boom2.position.set(0, 5.5, -1.5);
-        boom2.rotation.x = 0.5;
-        boom2.rotation.z = 0.3;
-        addToShip(boom2);
-
-        // A-frame at stern
-        var aFrameGeo = new THREE.CylinderGeometry(0.07, 0.1, 2.5, 6);
-        var aFrame1 = new THREE.Mesh(aFrameGeo, shipMat('#fbbf24', { metalness: 0.5 }));
-        aFrame1.position.set(-3.8, 3.5, 0.6);
-        aFrame1.rotation.z = -0.2;
-        addToShip(aFrame1);
-        var aFrame2 = new THREE.Mesh(aFrameGeo.clone(), shipMat('#fbbf24', { metalness: 0.5 }));
-        aFrame2.position.set(-3.8, 3.5, -0.6);
-        aFrame2.rotation.z = -0.2;
-        addToShip(aFrame2);
-        // A-frame cross bar
-        var aCrossGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.3, 4);
-        aCrossGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(aCrossGeo, shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-4.1, 4.6, 0);
-
-        // Net reel (larger, more detailed)
-        var reelGeo = new THREE.CylinderGeometry(0.3, 0.3, 1.5, 10);
-        reelGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(reelGeo, shipMat('#6b7280', { metalness: 0.4 }))).position.set(-3.5, 2.8, 0);
-        // Reel flanges
-        var flangeGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.05, 10);
-        flangeGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(flangeGeo, shipMat('#52525b', { metalness: 0.5 }))).position.set(-3.5, 2.8, 0.75);
-        addToShip(new THREE.Mesh(flangeGeo.clone(), shipMat('#52525b', { metalness: 0.5 }))).position.set(-3.5, 2.8, -0.75);
-
-        // Exhaust stack (small)
-        var exhaustGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.8, 6);
-        addToShip(new THREE.Mesh(exhaustGeo, shipMat('#27272a'))).position.set(-2.5, 4.8, 0);
-
-        // Deck bollards
-        var bollGeo = new THREE.CylinderGeometry(0.06, 0.08, 0.2, 6);
-        addToShip(new THREE.Mesh(bollGeo, shipMat('#374151', { metalness: 0.6 }))).position.set(3.5, 2.7, 0.8);
-        addToShip(new THREE.Mesh(bollGeo.clone(), shipMat('#374151', { metalness: 0.6 }))).position.set(3.5, 2.7, -0.8);
-
-        // Stem bar
-        addStemBar(THREE, 5.5, 1.0, 2.8);
-        // Anchor (port only — small vessel)
-        addAnchor(THREE, 4.5, 1.8, 1.2, 0.7);
-        addHawsepipe(THREE, 4.7, 2.3, 1.2, 0.7);
-        // Rudder
-        addRudder(THREE, -4.5, 0.6, 1.2, color);
-        // Propeller
-        addPropeller(THREE, -4.1, 0.7, 0.5);
-    }
-
-    // ── Military: 날렵한 선체, 스텔스 상부구조, 무장, CIWS, 헬기패드, 레이더 ──
-    function buildMilitary(THREE, color) {
-        // Hull — parametric, sharp knife bow with minimal weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 18, beam: 3.2, depth: 2.5,
-            bowFineness: 2.5, sternFullness: 0.5
-        });
-        var hullMat = rustHullMat('#9ca3af', 'military');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 2.9, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        var deckGeo = new THREE.BoxGeometry(15, 0.15, 3.2);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#4b5563'))).position.set(0.5, 2.9, 0);
-
-        // Stealth superstructure (angled facets)
-        var superShape = new THREE.Shape();
-        superShape.moveTo(-3, -1.3);
-        superShape.lineTo(-3, 1.3);
-        superShape.lineTo(-2.5, 1.5);
-        superShape.lineTo(2.5, 1.5);
-        superShape.lineTo(3, 1.3);
-        superShape.lineTo(3, -1.3);
-        superShape.lineTo(2.5, -1.5);
-        superShape.lineTo(-2.5, -1.5);
-        superShape.closePath();
-
-        // Uniform haze gray like a real warship — superstructure matches the hull tone
-        var superGeo = new THREE.ExtrudeGeometry(superShape, { depth: 2.5, bevelEnabled: false });
-        superGeo.rotateX(-Math.PI / 2);
-        var superstructure = new THREE.Mesh(superGeo, shipMat('#8a929b', { roughness: 0.65 }));
-        superstructure.position.set(-2, 3.0, -1.25);
-        addToShip(superstructure);
-
-        // Bridge upper tier
-        var bridgeUpperGeo = new THREE.BoxGeometry(3.5, 0.8, 2.5);
-        addToShip(new THREE.Mesh(bridgeUpperGeo, shipMat('#959da6', { roughness: 0.65 }))).position.set(-2, 5.7, 0);
-
-        // Windows
-        var winGeo = new THREE.BoxGeometry(3.5, 0.2, 2.3);
-        addToShip(new THREE.Mesh(winGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(-2, 5.9, 0);
-
-        // Forward gun turret (detailed)
-        var turretBase = new THREE.CylinderGeometry(0.6, 0.7, 0.5, 12);
-        addToShip(new THREE.Mesh(turretBase, shipMat('#4b5563', { metalness: 0.5 }))).position.set(4, 3.3, 0);
-        // Gun shield
-        var shieldGeo = new THREE.SphereGeometry(0.5, 8, 6, 0, Math.PI, 0, Math.PI / 2);
-        shieldGeo.rotateZ(Math.PI / 2);
-        addToShip(new THREE.Mesh(shieldGeo, shipMat('#4b5563', { metalness: 0.5 }))).position.set(4.3, 3.5, 0);
-        var barrelGeo = new THREE.CylinderGeometry(0.06, 0.08, 2.5, 6);
-        barrelGeo.rotateZ(-Math.PI / 2);
-        addToShip(new THREE.Mesh(barrelGeo, shipMat('#374151', { metalness: 0.6 }))).position.set(5.5, 3.5, 0);
-
-        // CIWS (close-in weapon system) on stern superstructure
-        var ciwsBase = new THREE.CylinderGeometry(0.25, 0.3, 0.4, 8);
-        addToShip(new THREE.Mesh(ciwsBase, shipMat('#52525b', { metalness: 0.5 }))).position.set(-4.5, 5.5, 0);
-        var ciwsBarrelGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.0, 6);
-        ciwsBarrelGeo.rotateZ(-Math.PI / 4);
-        addToShip(new THREE.Mesh(ciwsBarrelGeo, shipMat('#374151', { metalness: 0.7 }))).position.set(-4.1, 6.0, 0);
-        // CIWS radome
-        var ciwsDomeGeo = new THREE.SphereGeometry(0.2, 8, 6);
-        addToShip(new THREE.Mesh(ciwsDomeGeo, shipMat('#e2e8f0', { roughness: 0.3 }))).position.set(-4.5, 5.9, 0);
-
-        // Missile launchers (VLS cells — two banks of hatches)
-        var vlsGeo = new THREE.BoxGeometry(1.5, 0.15, 1.5);
-        addToShip(new THREE.Mesh(vlsGeo, shipMat('#4b5563', { roughness: 0.7 }))).position.set(2, 3.1, 0);
-        // VLS cell grid lines
-        for (var vi = 0; vi < 3; vi++) {
-            var vLineGeo = new THREE.BoxGeometry(1.5, 0.17, 0.02);
-            addToShip(new THREE.Mesh(vLineGeo, shipMat('#374151'))).position.set(2, 3.1, -0.5 + vi * 0.5);
-        }
-
-        // Mast (taller, lattice-style)
-        var mastGeo = new THREE.CylinderGeometry(0.05, 0.08, 4, 6);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(-2, 7.3, 0);
-        // Secondary mast strut
-        var strutGeo = new THREE.CylinderGeometry(0.03, 0.03, 2.5, 4);
-        strutGeo.rotateZ(0.15);
-        addToShip(new THREE.Mesh(strutGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(-1.6, 6.5, 0.3);
-        addToShip(new THREE.Mesh(strutGeo.clone(), shipMat('#71717a', { metalness: 0.5 }))).position.set(-1.6, 6.5, -0.3);
-
-        // Radar arrays (phased array panels)
-        var radarGeo = new THREE.BoxGeometry(0.08, 1.0, 0.8);
-        addToShip(new THREE.Mesh(radarGeo, shipMat('#94a3b8', { metalness: 0.4 }))).position.set(-1.4, 7.5, 0);
-        addToShip(new THREE.Mesh(radarGeo.clone(), shipMat('#94a3b8', { metalness: 0.4 }))).position.set(-2.6, 7.5, 0);
-        // Rotating radar on top
-        var rotRadarGeo = new THREE.BoxGeometry(2, 0.08, 0.5);
-        addToShip(new THREE.Mesh(rotRadarGeo, shipMat('#94a3b8', { metalness: 0.4 }))).position.set(-2, 9.2, 0);
-
-        // Funnel (angled, stealth-shaped) — haze gray to match
-        var funnelGeo = new THREE.BoxGeometry(1.2, 1.5, 1.8);
-        addToShip(new THREE.Mesh(funnelGeo, shipMat('#8a929b', { roughness: 0.65 }))).position.set(-5, 4.5, 0);
-        // Funnel top grill
-        var grillGeo = new THREE.BoxGeometry(1.0, 0.06, 1.6);
-        addToShip(new THREE.Mesh(grillGeo, shipMat('#27272a'))).position.set(-5, 5.28, 0);
-
-        // Helicopter landing pad (stern)
-        var heliPadGeo = new THREE.BoxGeometry(3, 0.05, 3);
-        addToShip(new THREE.Mesh(heliPadGeo, shipMat('#4b5563', { roughness: 0.8 }))).position.set(-6, 3.0, 0);
-        // "H" marking on helipad
-        var hMarkGeo = new THREE.BoxGeometry(0.8, 0.06, 0.1);
-        addToShip(new THREE.Mesh(hMarkGeo, shipMat('#fbbf24'))).position.set(-6, 3.05, 0.3);
-        addToShip(new THREE.Mesh(hMarkGeo.clone(), shipMat('#fbbf24'))).position.set(-6, 3.05, -0.3);
-        var hCrossGeo = new THREE.BoxGeometry(0.1, 0.06, 0.7);
-        addToShip(new THREE.Mesh(hCrossGeo, shipMat('#fbbf24'))).position.set(-6, 3.05, 0);
-        // Helipad safety net
-        var netGeo = new THREE.RingGeometry(1.0, 1.05, 16);
-        netGeo.rotateX(-Math.PI / 2);
-        addToShip(new THREE.Mesh(netGeo, shipMat('#fbbf24', { roughness: 0.9 }))).position.set(-6, 3.06, 0);
-
-        // Deck railing
-        addDeckRailing(THREE, { startX: -6, endX: 8, y: 3.0, z: 1.6, postCount: 8, postHeight: 0.6, color: '#71717a' });
-        addDeckRailing(THREE, { startX: -6, endX: 8, y: 3.0, z: -1.6, postCount: 8, postHeight: 0.6, color: '#71717a' });
-
-        // Stem bar (sharp bow edge)
-        addStemBar(THREE, 10.5, 1.2, 3.0);
-        // Anchors + hawsepipes
-        addAnchor(THREE, 8.5, 2.0, 1.5, 0.9);
-        addHawsepipe(THREE, 8.8, 2.6, 1.5, 0.9);
-        addAnchor(THREE, 8.5, 2.0, -1.5, 0.9);
-        addHawsepipe(THREE, 8.8, 2.6, -1.5, 0.9);
-        // Twin rudders (warship)
-        var twinRudderMat = shipMat('#6b7280', { roughness: 0.7 });
-        var rBlade1 = new THREE.BoxGeometry(0.45, 1.4, 0.05);
-        addToShip(new THREE.Mesh(rBlade1, twinRudderMat)).position.set(-7.8, 0.8, 0.5);
-        addToShip(new THREE.Mesh(rBlade1.clone(), twinRudderMat)).position.set(-7.8, 0.8, -0.5);
-        // Sonar dome (instead of bulbous bow)
-        var sonarGeo = new THREE.SphereGeometry(0.5, 10, 8);
-        sonarGeo.scale(1.5, 0.8, 0.8);
-        addToShip(new THREE.Mesh(sonarGeo, shipMat('#52525b', { roughness: 0.4 }))).position.set(10.5, 1.0, 0);
-        // Twin screws matching the twin rudders
-        addPropeller(THREE, -7.4, 0.8, 0.75, 0.5);
-        addPropeller(THREE, -7.4, 0.8, 0.75, -0.5);
-    }
-
-    // ── Tug: 짧고 넓은 선체, 큰 브릿지, 예인 장비, 푸시니, 서치라이트 ──
-    function buildTug(THREE, color) {
-        // Hull — parametric, bluff bow, wide with heavy weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 8, beam: 3.6, depth: 2.8,
-            bowFineness: 0.8, sternFullness: 0.9
-        });
-        var hullMat = rustHullMat('#7a2e25', 'tug');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 3.0, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        var deckGeo = new THREE.BoxGeometry(6, 0.2, 3.2);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#4b5563'))).position.set(0.5, 3.0, 0);
-
-        // Push knees (reinforced bow plates)
-        var kneeGeo = new THREE.BoxGeometry(0.3, 1.5, 3.0);
-        addToShip(new THREE.Mesh(kneeGeo, shipMat('#374151', { roughness: 0.8, metalness: 0.3 }))).position.set(3.5, 2.5, 0);
-
-        // Bridge (tall, good visibility) — cream wheelhouse over the red hull
-        var bridgeGeo = new THREE.BoxGeometry(2.5, 2.8, 2.8);
-        addToShip(new THREE.Mesh(bridgeGeo, shipMat('#e6e1d3', { roughness: 0.65 }))).position.set(0, 4.5, 0);
-        // Bridge roof
-        var roofGeo = new THREE.BoxGeometry(2.8, 0.12, 3.0);
-        addToShip(new THREE.Mesh(roofGeo, shipMat('#52525b'))).position.set(0, 5.96, 0);
-
-        // Windows (wrap-around for 360° visibility)
-        var winFront = new THREE.BoxGeometry(0.1, 0.5, 2.2);
-        addToShip(new THREE.Mesh(winFront, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.8 }))).position.set(1.3, 4.8, 0);
-        var winBack = new THREE.BoxGeometry(0.1, 0.4, 1.8);
-        addToShip(new THREE.Mesh(winBack, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.5 }))).position.set(-1.3, 4.8, 0);
-        var winSide1 = new THREE.BoxGeometry(2, 0.5, 0.1);
-        addToShip(new THREE.Mesh(winSide1, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(0, 4.8, 1.45);
-        addToShip(new THREE.Mesh(winSide1.clone(), shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(0, 4.8, -1.45);
-
-        // Searchlight on roof
-        var slBaseGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.2, 8);
-        addToShip(new THREE.Mesh(slBaseGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(0.8, 6.15, 0);
-        var slLampGeo = new THREE.CylinderGeometry(0.08, 0.12, 0.2, 8);
-        slLampGeo.rotateZ(-Math.PI / 2);
-        addToShip(new THREE.Mesh(slLampGeo, shipMat('#fbbf24', { emissive: '#fbbf24', emissiveIntensity: 0.4 }))).position.set(1.0, 6.25, 0);
-
-        // Funnel (with rain cap)
-        var funnelGeo = new THREE.CylinderGeometry(0.35, 0.4, 1.5, 8);
-        addToShip(new THREE.Mesh(funnelGeo, shipMat('#1e293b'))).position.set(-1.5, 5.5, 0);
-        var fCapGeo = new THREE.CylinderGeometry(0.4, 0.33, 0.15, 8);
-        addToShip(new THREE.Mesh(fCapGeo, shipMat('#0f0f0f'))).position.set(-1.5, 6.3, 0);
-
-        // Mast with antenna
-        var mastGeo = new THREE.CylinderGeometry(0.03, 0.04, 1.5, 4);
-        addToShip(new THREE.Mesh(mastGeo, shipMat('#9ca3af', { metalness: 0.5 }))).position.set(0, 6.8, 0);
-        var antGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.5, 4);
-        antGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(antGeo, shipMat('#a1a1aa'))).position.set(0, 7.4, 0);
-
-        // Towing winch (larger, detailed)
-        var winchGeo = new THREE.CylinderGeometry(0.4, 0.4, 1.2, 10);
-        winchGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(winchGeo, shipMat('#fbbf24', { metalness: 0.5 }))).position.set(-2.5, 3.3, 0);
-        // Winch flanges
-        var wFlangeGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.05, 10);
-        wFlangeGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(wFlangeGeo, shipMat('#d97706', { metalness: 0.5 }))).position.set(-2.5, 3.3, 0.6);
-        addToShip(new THREE.Mesh(wFlangeGeo.clone(), shipMat('#d97706', { metalness: 0.5 }))).position.set(-2.5, 3.3, -0.6);
-
-        // Towing bitts
-        var bittGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.6, 6);
-        addToShip(new THREE.Mesh(bittGeo, shipMat('#374151', { metalness: 0.6 }))).position.set(-3, 3.3, 0.5);
-        addToShip(new THREE.Mesh(bittGeo.clone(), shipMat('#374151', { metalness: 0.6 }))).position.set(-3, 3.3, -0.5);
-
-        // Stern tow hook
-        var hookGeo = new THREE.TorusGeometry(0.15, 0.04, 6, 8, Math.PI);
-        hookGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(hookGeo, shipMat('#374151', { metalness: 0.7 }))).position.set(-3.2, 3.4, 0);
-
-        // Tire fenders (rubber bumpers, port & starboard)
-        var fenderGeo = new THREE.TorusGeometry(0.25, 0.1, 8, 12);
-        for (var f = -1; f <= 2; f++) {
-            var fender1 = new THREE.Mesh(fenderGeo, shipMat('#1e293b', { roughness: 0.9 }));
-            fender1.position.set(f * 1.5, 2.0, 1.9);
-            fender1.rotation.y = Math.PI / 2;
-            addToShip(fender1);
-
-            var fender2 = new THREE.Mesh(fenderGeo.clone(), shipMat('#1e293b', { roughness: 0.9 }));
-            fender2.position.set(f * 1.5, 2.0, -1.9);
-            fender2.rotation.y = Math.PI / 2;
-            addToShip(fender2);
-        }
-
-        // Bow bollards
-        var bowBollGeo = new THREE.CylinderGeometry(0.08, 0.1, 0.25, 8);
-        addToShip(new THREE.Mesh(bowBollGeo, shipMat('#4b5563', { metalness: 0.6 }))).position.set(2.5, 3.2, 0.8);
-        addToShip(new THREE.Mesh(bowBollGeo.clone(), shipMat('#4b5563', { metalness: 0.6 }))).position.set(2.5, 3.2, -0.8);
-
-        // Stem bar
-        addStemBar(THREE, 4.5, 1.2, 3.2);
-        // Anchor (port only — small vessel)
-        addAnchor(THREE, 3.5, 1.8, 1.6, 0.7);
-        addHawsepipe(THREE, 3.7, 2.4, 1.6, 0.7);
-        // Rudder
-        addRudder(THREE, -3.5, 0.6, 1.4, color);
-        // Propeller (oversized for bollard pull, like a real tug)
-        addPropeller(THREE, -3.1, 0.7, 0.7);
-    }
-
-    // ── Generic/Unknown: 소형 다목적 선박 — 둥근 선체, 중앙 캐빈, 작업 데크, 레일링 ──
-    function buildGenericShip(THREE, color) {
-        // Hull — parametric curved cross-section with weathering
-        var hullGeo = createHullGeometry(THREE, {
-            length: 11, beam: 3.2, depth: 2.5,
-            bowFineness: 1.2, sternFullness: 0.7
-        });
-        var hullMat = rustHullMat('#454c54', 'other');
-        var hull = new THREE.Mesh(hullGeo, hullMat);
-        hull.position.set(0, 2.8, 0);
-        hullMeshRef = hull;
-        addToShip(hull);
-
-        // Flat work deck
-        var deckGeo = new THREE.BoxGeometry(10, 0.15, 3.2);
-        addToShip(new THREE.Mesh(deckGeo, shipMat('#52525b'))).position.set(0, 2.8, 0);
-
-        // Bulwark (raised edges around deck)
-        var bulwarkGeo = new THREE.BoxGeometry(9, 0.35, 0.06);
-        addToShip(new THREE.Mesh(bulwarkGeo, shipMat('#cbd5e1', { roughness: 0.7 }))).position.set(0, 3.05, 1.6);
-        addToShip(new THREE.Mesh(bulwarkGeo.clone(), shipMat('#cbd5e1', { roughness: 0.7 }))).position.set(0, 3.05, -1.6);
-
-        // Center cabin (box + slanted roof)
-        var cabinGeo = new THREE.BoxGeometry(3, 1.8, 2.4);
-        addToShip(new THREE.Mesh(cabinGeo, shipMat('#e8e8e8'))).position.set(0, 3.9, 0);
-
-        // Slanted roof
-        var roofGeo = new THREE.BoxGeometry(3.4, 0.15, 2.8);
-        addToShip(new THREE.Mesh(roofGeo, shipMat('#71717a'))).position.set(0, 4.9, 0);
-
-        // Windows — wrap-around
-        var winFrontGeo = new THREE.BoxGeometry(0.08, 0.5, 2.0);
-        addToShip(new THREE.Mesh(winFrontGeo, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(1.5, 4.0, 0);
-        var winSide1 = new THREE.BoxGeometry(2.0, 0.5, 0.08);
-        addToShip(new THREE.Mesh(winSide1, shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(0, 4.0, 1.2);
-        addToShip(new THREE.Mesh(winSide1.clone(), shipMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 0.6 }))).position.set(0, 4.0, -1.2);
-
-        // Antenna on roof
-        var antGeo = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4);
-        addToShip(new THREE.Mesh(antGeo, shipMat('#a1a1aa'))).position.set(-0.5, 5.6, 0);
-        // Navigation light on antenna
-        var navLightGeo = new THREE.SphereGeometry(0.06, 6, 6);
-        addToShip(new THREE.Mesh(navLightGeo, shipMat('#22c55e', { emissive: '#22c55e', emissiveIntensity: 1.0 }))).position.set(-0.5, 6.2, 0);
-
-        // Exhaust pipe
-        var exhaustGeo = new THREE.CylinderGeometry(0.1, 0.12, 0.6, 6);
-        addToShip(new THREE.Mesh(exhaustGeo, shipMat('#27272a'))).position.set(-1.2, 5.2, 0);
-
-        // Forward bollards
-        for (var fb = 0; fb < 2; fb++) {
-            var bollGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.4, 8);
-            addToShip(new THREE.Mesh(bollGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(4 - fb * 1.5, 3.1, 0);
-        }
-
-        // Railing around deck (port & starboard)
-        addDeckRailing(THREE, { startX: -4, endX: 4, y: 2.9, z: 1.6, postCount: 5, postHeight: 0.8 });
-        addDeckRailing(THREE, { startX: -4, endX: 4, y: 2.9, z: -1.6, postCount: 5, postHeight: 0.8 });
-
-        // Stern railing (across beam)
-        var sternRailMat = shipMat('#a1a1aa', { metalness: 0.4, roughness: 0.6 });
-        var sRailPostGeo = new THREE.CylinderGeometry(0.02, 0.025, 0.8, 4);
-        for (var sp = -1; sp <= 1; sp++) {
-            addToShip(new THREE.Mesh(sRailPostGeo, sternRailMat)).position.set(-4.5, 3.3, sp * 1.0);
-        }
-        var sTopGeo = new THREE.CylinderGeometry(0.015, 0.015, 2.2, 4);
-        sTopGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(sTopGeo, sternRailMat)).position.set(-4.5, 3.7, 0);
-        var sMidGeo = new THREE.CylinderGeometry(0.012, 0.012, 2.2, 4);
-        sMidGeo.rotateX(Math.PI / 2);
-        addToShip(new THREE.Mesh(sMidGeo, sternRailMat)).position.set(-4.5, 3.3, 0);
-
-        // Deck equipment (small crane/davit)
-        var davitGeo = new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6);
-        davitGeo.rotateZ(0.3);
-        addToShip(new THREE.Mesh(davitGeo, shipMat('#71717a', { metalness: 0.5 }))).position.set(2.5, 3.6, 0.8);
-
-        // Stem bar
-        addStemBar(THREE, 6.5, 1.2, 3.0);
-        // Anchor (port only)
-        addAnchor(THREE, 5.0, 1.8, 1.4, 0.8);
-        addHawsepipe(THREE, 5.2, 2.4, 1.4, 0.8);
-        // Rudder
-        addRudder(THREE, -5.5, 0.6, 1.2, color);
-        // Propeller
-        addPropeller(THREE, -5.1, 0.7, 0.6);
-    }
-
-    // ── startAnimation() ──
     var lastFrameTime = 0;
-
     function startAnimation() {
         clockStart = performance.now();
         lastFrameTime = clockStart;
@@ -4294,7 +2864,7 @@ var RollViewer = (function () {
             if (shipGroup) {
                 shipGroup.position.x = shipWorldPos.x + _swayX;
                 shipGroup.position.z = shipWorldPos.z + _swayZ;
-                shipGroup.position.y = -0.8 * _hullScale + _heavePos + capsizeSinkY;   // 흘수도 선체 배율만큼
+                shipGroup.position.y = -_draftY * _hullScale + _heavePos + capsizeSinkY;   // 흘수도 선체 배율만큼
                 shipGroup.rotation.y = headingRad + _yawSmooth;
                 shipGroup.rotation.x = smoothRoll * (Math.PI / 180);
                 shipGroup.rotation.z = smoothPitch * (Math.PI / 180);
@@ -5083,65 +3653,41 @@ var RollViewer = (function () {
 
 
     // ── 고스트 겹쳐보기 / 나눠보기 ──
-    // 예측 선박(클론)의 머티리얼을 한 번만 자체 복제해 둔다 (실측 선박과 공유 방지).
+    // 예측 선박(클론)의 머티리얼을 한 번만 자체 복제해 둔다 (실제 선박과 공유 방지).
     function _prepGhostMaterials() {
-        var THREE = window.THREE;
         _predGhostMats = [];
-        _predEdgeMats = [];
         if (!shipGroupPred) return;
-        var edgeAdds = [];   // traverse 중 add 하면 순회가 꼬이므로 사후 일괄 추가
         shipGroupPred.traverse(function (o) {
             if (!o.isMesh || !o.material) return;
-            if (o.userData && o.userData._heelMast) return;   // 피뢰침 마스트는 고스트 처리 제외
+            if (o.userData.decal) { o.visible = false; return; }   // 선명·흘수표는 고스트에 없다
             if (Array.isArray(o.material)) {
                 o.material = o.material.map(function (m) { var c = m.clone(); _predGhostMats.push(c); return c; });
             } else {
                 o.material = o.material.clone();
                 _predGhostMats.push(o.material);
             }
-            // 예측 헐 외곽선 — EdgesGeometry(특징 모서리만)로 깔끔한 와이어 실루엣.
-            // depthTest:false + 높은 renderOrder → 겹쳐도 실측 위에 항상 또렷이 그려진다.
-            if (THREE && THREE.EdgesGeometry && o.geometry && !o.userData._predEdgeBuilt) {
-                try {
-                    // depthTest:true → 깊이를 따라 가려질 모서리는 가려진다(덧칠/스티커 느낌 제거).
-                    // 임계 45° → 주요 실루엣 모서리만(촘촘한 패널선 제거), opacity 0.55 → 은은하게.
-                    var em = new THREE.LineBasicMaterial({
-                        color: 0x8fd0ff, transparent: true, opacity: 0.55,
-                        depthTest: true, depthWrite: false
-                    });
-                    var edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 45), em);
-                    edges.userData._heelMast = true;   // 고스트 머티리얼 재처리 대상에서 제외
-                    edges.userData._predEdge = true;
-                    edges.renderOrder = 1000;
-                    o.userData._predEdgeBuilt = true;
-                    edgeAdds.push({ parent: o, child: edges });
-                    _predEdgeMats.push(em);
-                } catch (e) { /* geometry 없는 메시는 스킵 */ }
-            }
         });
-        edgeAdds.forEach(function (e) { e.parent.add(e.child); });
         _predGhostReady = true;
     }
 
-    // 예측 선박을 '명확한 하늘색 홀로그램 고스트'로 만든다. 선체 형태/색을 통일된
-    // 하늘색 반투명으로 덮어, 다채로운 실측 선박과 한눈에 구분된다. 겹쳐보기·나눠보기
-    // 모두에서 항상 고스트로 유지한다 (solid=실측, ghost=예측 의미를 일관되게).
+    // 예측 선박 = 같은 모양의 반투명 하늘색 실루엣. 겹쳐보기·나눠보기 모두 같다(불투명=물리 모델, 반투명=예측).
+    // 깊이를 살짝 뒤로 밀어, 실제 선박과 겹치는 곳은 가려지고 자세가 다른 만큼만 보인다(같은 깊이 줄무늬 방지).
     function _setGhost() {
-        // 외곽선(EdgesGeometry)이 예측 실루엣을 담당하므로 fill 볼륨은 아주 옅게 깔아
-        // 실측 솔리드 헐이 그대로 비치게 한다 (와이어 홀로그램).
         _predGhostMats.forEach(function (m) {
             m.transparent = true;
-            m.opacity = 0.14;
+            m.opacity = 0.25;
             m.depthWrite = false;
-            if (m.color) m.color.setHex(0x6fb4ff);              // 통일된 하늘색 홀로그램
-            if (m.emissive) { m.emissive.setHex(0x4d9bff); m.emissiveIntensity = 0.6; }
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = 2;
+            m.polygonOffsetUnits = 4;
+            if (m.color) m.color.setHex(0x8fc4ff);
+            if (m.emissive) { m.emissive.setHex(0x2f6fed); m.emissiveIntensity = 0.25; }
             if ('metalness' in m) m.metalness = 0.0;
             if ('roughness' in m) m.roughness = 1.0;
-            if ('map' in m) m.map = null;                       // 텍스처 제거 → 홀로그램 느낌
+            if ('map' in m) m.map = null;
+            if ('bumpMap' in m) m.bumpMap = null;
             m.needsUpdate = true;
         });
-        // 외곽선 가시성 유지(나눠보기/겹쳐보기 동일)
-        _predEdgeMats.forEach(function (em) { em.opacity = 0.55; em.needsUpdate = true; });
     }
 
     // overlay=true → 겹쳐보기, false → 좌우 나눠보기(스시저 분할 렌더).
@@ -5199,9 +3745,6 @@ var RollViewer = (function () {
             _resizeObserver = null;
         }
 
-        // Clear texture caches
-        _rustTextureCache = {};
-        _shipMatCache = {};
 
         // Dispose Three.js scene objects
         if (scene) {
@@ -5265,8 +3808,6 @@ var RollViewer = (function () {
         cloudGroup = null;
         _cloudSprites = [];
 
-        // Clear material cache
-        _shipMatCache = {};
 
         navLights = [];
         sprayPoints = null;
@@ -5306,7 +3847,6 @@ var RollViewer = (function () {
         // 예측 선박/이력 정리
         shipGroupPred = null;
         _predGhostMats = [];
-        _predEdgeMats = [];
         _predGhostReady = false;
         predRollHistory = [];
         predPitchHistory = [];
