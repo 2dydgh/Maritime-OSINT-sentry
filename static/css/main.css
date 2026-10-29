@@ -9323,6 +9323,27 @@ button, .btn, [class*="-btn"] {
 
 /* AIS 피드 끊김 표시는 상단 바 상태 알약(TopBar.status("feed"))이 맡는다 */
 
+/* AI 분석 꺼짐 — 하단 "위험" 숫자 옆 출처 표시, 충돌 패널 AI 탭 빈 상태 (spec §6.4) */
+.risk-src {
+    margin-left: 5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(217, 164, 65, 0.22);
+    color: #f3dcae;
+    font: 600 10px 'Pretendard Variable', sans-serif;
+    vertical-align: 2px;
+}
+.collision-empty.ai-off {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: #f3dcae;
+}
+.collision-empty.ai-off span {
+    color: rgba(235, 240, 250, 0.6);
+    font-size: 12px;
+}
+
 /* ── 라이브 끊김(fallback/down) 시 라이브 전용 도구 비활성 표시 ──
    #app-layout.feed-degraded 가 토글되면: 충돌/피드 패널에 '일시중지' notice 노출,
    레일의 피드·충돌 아이콘 디밍, 오해 유발 배지 숨김. (JS 는 클래스 토글만) */
