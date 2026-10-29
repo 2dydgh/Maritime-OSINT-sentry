@@ -3195,7 +3195,7 @@ var RollViewer = (function () {
         if (!ctx || !cv || !cv.width || traceBuf.length < 2) return;
         traceLastNow = now;
         if (!traceCol) {
-            var cs = getComputedStyle(document.documentElement);
+            var cs = getComputedStyle(cv);   // 화면 안 토큰(.rv-sim 은 글꼴을 Pretendard 로 바꾼다)
             var _v = function (name, fb) { var v = cs.getPropertyValue(name).trim(); return v || fb; };
             traceCol = {
                 real: _v('--primary', '#2f6fed'),        // 물리 모델 — primary 네이비 (진한 쪽 = 진실)
