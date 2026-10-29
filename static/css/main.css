@@ -150,28 +150,23 @@
 }
 
 .rail-badge {
+    /* 유리 레일 위 작은 알약 — 아이콘 오른쪽 위 모서리, 어두운 테로 아이콘과 분리.
+       정보성 카운트(피드)는 중립 반투명, 위험(충돌)만 빨강 — 의미 있는 색만 */
     position: absolute;
-    top: 2px;
-    left: 50%;
-    margin-left: 0px;    /* upper edge of the centred glyph, nudged slightly left */
-    right: auto;
-    min-width: 14px;
-    height: 14px;
-    background: var(--primary);   /* 정보성 카운트 = 파랑(관례). 위험은 .rail-badge-danger=빨강 */
-    color: #fff;
-    font-size: 0.625rem;
-    font-weight: 700;
+    top: 1px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
     border-radius: var(--radius-full);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 2px;
-    border: 1px solid rgba(20, 26, 38, 0.9);
-    /* a 14px notification pip, not a gauge readout — the cockpit data face reads
-       heavy/odd this small; a clean tabular sans sits cleaner in the circle */
-    font-family: var(--font-ui);
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    font: 600 10px/16px var(--font-ui);
     font-variant-numeric: tabular-nums;
-    line-height: 1;
+    text-align: center;
+    box-shadow: 0 0 0 2px rgba(20, 26, 38, 0.9);
+    pointer-events: none;
 }
 
 /* Group divider — separates the live view from the analysis models. Also the
@@ -189,13 +184,20 @@
 }
 
 .rail-badge-danger {
-    background: var(--accent-red);
+    background: var(--sev-danger);
 }
 
-/* Blink only briefly after a new event — constant blinking causes alarm
-   fatigue. JS adds .pulse on count increase and removes it after a moment. */
+@keyframes badge-pop {
+    0%   { transform: scale(1); }
+    40%  { transform: scale(1.18); }
+    100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .rail-badge.pulse { animation: none; }
+}
 .rail-badge.pulse {
-    animation: ledBlink 1.5s ease-in-out 4;
+    /* 숫자가 늘었을 때 한 번만 톡 — 반복 깜빡임 없음 */
+    animation: badge-pop var(--dur-enter) ease-out 1;
 }
 
 
