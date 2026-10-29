@@ -1,4 +1,4 @@
-@import url('theme.css?v=10');
+@import url('theme.css?v=11');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -1525,15 +1525,7 @@
     margin-top: 4px;
 }
 
-/* Turn scenario value color overrides */
-.rv-scenario-turn-val.rv-turn-active {
-    color: var(--sev-caution) !important;
-}
 
-.rv-scenario-turn-val.rv-turn-danger {
-    color: var(--sev-danger) !important;
-    animation: rv-blink 0.6s ease-in-out 3 alternate;
-}
 
 @keyframes rv-blink {
     from {
@@ -1690,25 +1682,7 @@
     line-height: 1.55;
     color: var(--text-sub);
 }
-.rv-scenario-turn-val {
-    font-size: 0.85rem;
-    font-weight: 700;
-    color: var(--text-main);
-    font-family: var(--font-data);
-    font-variant-numeric: tabular-nums;
-}
 
-@keyframes rv-badge-pulse {
-
-    0%,
-    100% {
-        opacity: 1;
-    }
-
-    50% {
-        opacity: 0.6;
-    }
-}
 .cesium-viewer-timelineContainer {
     position: absolute !important;
     bottom: 0 !important;
@@ -5865,7 +5839,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background: var(--primary, #2f6fed);
+    background: var(--brand-sky, #4f86f7);
     color: #fff;
     border: none;
     cursor: pointer;
@@ -5874,13 +5848,13 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     align-items: center;
     justify-content: center;
     font-size: 1.2rem;
-    box-shadow: 0 4px 16px rgba(47, 111, 237, 0.4);
+    box-shadow: 0 4px 16px rgba(79, 134, 247, 0.4);
     transition: transform 0.2s, box-shadow 0.2s;
 }
 
 .chat-bubble:hover {
     transform: scale(1.08);
-    box-shadow: 0 6px 20px rgba(47, 111, 237, 0.55);
+    box-shadow: 0 6px 20px rgba(79, 134, 247, 0.55);
 }
 
 .chat-bubble.chat-bubble-hidden {
@@ -7066,21 +7040,6 @@ button, .btn, [class*="-btn"] {
     font-size: 0.8em;
     opacity: 0.8;
 }
-@keyframes rv-pulse-green {
-    0% { opacity: 1; }
-    50% { opacity: 0.4; }
-    100% { opacity: 1; }
-}
-/* Centre: the gap = prediction error */
-.rv-clino-gap {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    padding: 0 6px 4px;
-    border-left: 1px solid var(--primary-muted);
-    border-right: 1px solid var(--primary-muted);
-}
 
 /* ── Back button → cohere with instrument chrome ── */
 .roll-viewer-back {
@@ -7407,7 +7366,7 @@ body.panel-open #layerChips {
 .rv-turn-prog span { display: flex; flex-direction: column; gap: 2px; }
 .rv-turn-prog small { font-size: 10.5px; color: var(--rv-ink3); }
 .rv-turn-prog b { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rv-turn-prog b.rv-turn-danger { color: var(--sev-caution); }
+.rv-turn-prog b.rv-turning { color: var(--sev-caution); }
 .rv-turn-bar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .10); overflow: hidden; }
 .rv-turn-bar i { display: block; height: 100%; width: 0; background: var(--primary); }
 .rv-reso { margin-top: 12px; padding: 10px; border-radius: var(--radius-row); background: rgba(255, 255, 255, .04); }

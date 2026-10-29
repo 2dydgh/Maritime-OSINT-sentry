@@ -1393,7 +1393,7 @@ var RollViewer = (function () {
                 _txt('rv-real-roll', Math.abs(roll).toFixed(1) + '°');
                 _txt('rv-pred-roll', Math.abs(pred).toFixed(1) + '°');
                 if (!RollPrediction.isMock) {
-                    _txt('rv-clino-gap', Math.abs(roll - pred).toFixed(1) + '°');
+                    _txt('rv-cmp-gap', Math.abs(roll - pred).toFixed(1) + '°');
                     _txt('rv-rmse', RollPrediction.computeRMSE(rollHistory, predRollHistory).toFixed(1) + '°');
                 }
             }
@@ -1599,7 +1599,7 @@ var RollViewer = (function () {
             '<span class="rv-cl rv-cl-real rv-glass"><i aria-hidden="true"></i>물리 모델<b id="rv-real-roll">0.0°</b></span>' +
             '<span class="rv-cl rv-cl-pred rv-glass"><i aria-hidden="true"></i>AI 예측 · 준비 중<b id="rv-pred-roll">0.0°</b></span>' +
             (RollPrediction.isMock ? '' :
-                '<span class="rv-cl rv-cl-err rv-glass">오차<b id="rv-clino-gap">0.0°</b>RMSE<b id="rv-rmse">0.0°</b></span>');
+                '<span class="rv-cl rv-cl-err rv-glass">오차<b id="rv-cmp-gap">0.0°</b>RMSE<b id="rv-rmse">0.0°</b></span>');
         return el;
     }
 
@@ -1821,7 +1821,7 @@ var RollViewer = (function () {
 
         if (phaseEl) {
             phaseEl.textContent = phaseName;
-            phaseEl.className = 'rv-scenario-turn-val' + (turnPhase === 'turning' ? ' rv-turn-danger' : turnPhase !== 'straight' ? ' rv-turn-active' : '');
+            phaseEl.classList.toggle('rv-turning', turnPhase === 'turning');
         }
         if (headingEl) {
             // 표시용 컴퍼스 침로 — 회전 로직(turnHeading=rotation.y)은 그대로 두고 숫자만 보정.
