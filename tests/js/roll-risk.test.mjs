@@ -78,5 +78,29 @@ test('higher of resonance and roll levels wins', () => {
   const r = RR.judge({ win, naturalT: 10, encounterT: 12 });   // 공진 주의(차 2.0) + 최대 26 → 위험
   assert.equal(r.level, 'danger');
   assert.equal(r.reasons.length, 2);
-  assert.equal(r.reasons[0], '공진 근접 — 조우주기와 고유주기 차 2.0초');
+  // 카드는 첫 이유만 보인다 — 단계를 정한 이유(위험)가 먼저, 같은 단계끼리는 공진 → 최대 → RMS
+  assert.deepEqual(r.reasons, ['최근 20초 최대 26.0°', '공진 근접 — 조우주기와 고유주기 차 2.0초']);
+});
+
+const pts = s => s.split(' ').map(p => p.split(',').map(Number));
+
+test('sparkPoints maps time to x and roll to y', () => {
+  const win = RR.createWindow();
+  RR.push(win, 0, 0);
+  RR.push(win, 90, 35);
+  const p = pts(RR.sparkPoints(win, 160, 44));
+  assert.deepEqual(p[0], [0, 22]);                  // 90초 전 = 왼쪽 끝, 0° = 가운데
+  assert.deepEqual(p[p.length - 1], [160, 0]);      // 지금 = 오른쪽 끝, +35° = 위
+});
+
+test('sparkPoints of empty window is empty string', () => {
+  assert.equal(RR.sparkPoints(RR.createWindow(), 160, 44), '');
+});
+
+test('sparkPoints downsamples to at most width points and clamps y', () => {
+  const win = fill(RR.createWindow(), 0, 90, sine(50));   // 181 표본, 진폭이 눈금(35°)을 넘는다
+  const p = pts(RR.sparkPoints(win, 40, 44));
+  assert.ok(p.length <= 41, String(p.length));
+  assert.ok(p.every(([x, y]) => x >= 0 && x <= 40 && y >= 0 && y <= 44));
+  assert.equal(p[p.length - 1][0], 40);              // 마지막 표본은 늘 남는다
 });

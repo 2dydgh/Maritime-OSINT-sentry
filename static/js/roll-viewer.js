@@ -16,8 +16,12 @@ var RollViewer = (function () {
     var splitView = false;                 // false=고스트 겹쳐보기(기본) · true=좌우 나눠보기
     var _predGhostMats = [];               // 예측 선박 전용(클론된) 머티리얼 — 고스트 처리 대상
     var _predGhostReady = false;
-    var _HEEL = { deckY: 5.0, half: 8.5 }; // 횡요 사다리 끝점 좌표(라벨 투영용)
-    var _setRightPanel = null;             // 우측 패널(시뮬레이션/상세) 상호배타 토글 — load()에서 배선
+    var _compare = false;                  // 모델 비교(AI 예측 선박 표시) — 기본은 한 척
+    var _riskWin = null;                   // RollRisk 판정 창 — 물리 모델 횡요 10 Hz, 최근 90초
+    var _riskAccum = 0, _judgeAccum = 0;
+    var _realHeading = 0;                  // AIS 선수방위 — '실제 기상으로 되돌리기'가 여기로 복귀
+    var _drawerOpen = false;
+    var _onKeyDown = null;                 // Esc → 상세 닫기 (dispose 때 해제)
     var waterMesh = null;
     // ── 수중 모드 (카메라가 수면 아래로 내려가면 잠수 뷰로 전환) ──
     var _underwater = false;
@@ -54,8 +58,7 @@ var RollViewer = (function () {
     var traceBuf = [];             // {t, r, p} 샘플 — 최근 TRACE_WINDOW초
     var traceAccum = 0;            // 샘플링 어큐뮬레이터(초)
     var traceYMax = 5;             // 대칭 y-스케일(°) — 5° 배수로 자동 조정
-    var traceCollapsed = false;    // 접힘 상태 — 세션 내 선박 전환에도 유지
-    var _traceWasCollapsed = false; // 시뮬 덱이 열리기 직전 상태 (덱 닫으면 복원)
+    var traceCollapsed = true;     // 상세 서랍이 닫혀 있으면 그리지 않는다(표본은 계속 쌓음)
     var traceCol = null;           // CSS 토큰에서 읽은 색 캐시
     var traceRO = null;            // 리본 캔버스 ResizeObserver
     var TRACE_WINDOW = 90;         // 표시 구간(초)
@@ -87,11 +90,12 @@ var RollViewer = (function () {
     var camPresetAnim = null;  // { from: {x,y,z}, to: {x,y,z}, start: elapsed, duration: 1.2 }
     // 카메라 시점 프리셋 — UI 버튼과 AI(setCameraView)가 같은 정의를 공유한다.
     // pos는 선체-로컬(+x=선수, +z=우현); animateCameraToPreset가 heading으로 월드 회전.
+    // 기본은 선미 3/4 — 측면(정횡)에선 횡요가 잘 안 보인다.
     var CAM_PRESETS = [
-        { id: 'beam', icon: 'fa-arrows-left-right', label: '측면', pos: { x: 0, y: 12, z: 45 } },
-        { id: 'bow', icon: 'fa-arrow-up', label: '선수', pos: { x: 35, y: 15, z: 0 } },
-        { id: 'stern', icon: 'fa-arrow-down', label: '선미', pos: { x: -35, y: 15, z: 0 } },
-        { id: 'top', icon: 'fa-eye', label: '탑뷰', pos: { x: 0, y: 55, z: 1 } }
+        { id: 'quarter', label: '선미 3/4', pos: { x: -38, y: 13, z: 32 } },
+        { id: 'bow', label: '선수', pos: { x: 35, y: 15, z: 0 } },
+        { id: 'beam', label: '측면', pos: { x: 0, y: 12, z: 45 } },
+        { id: 'top', label: '위', pos: { x: 0, y: 55, z: 1 } }
     ];
 
     // ── Turning scenario state ──
@@ -102,8 +106,6 @@ var RollViewer = (function () {
     var baseHeading = 0;          // 선수방위(도) — 파향 대비 배 방향. 조우각이 롤 크기를 좌우한다.
     var turnDirection = 1;        // 1 = starboard, -1 = port
     var _turnMaxRudder = 35;      // 최대 타각(도) — 시뮬레이션 패널 슬라이더로 조절
-    var turnHudEl = null;
-    var turnBtnEl = null;
     var shipSpeed = 12;           // knots — set from actual SOG, capped
     var shipWorldPos = { x: 0, z: 0 };  // ship position in world space
     var camFollow = { x: 0, z: 0 };     // smoothed camera target
@@ -186,7 +188,8 @@ var RollViewer = (function () {
             windSpeed: Math.round(10 + Math.random() * 15),
             waveHeight: parseFloat((1 + Math.random() * 3).toFixed(1)),
             wavePeriod: Math.round(6 + Math.random() * 6),
-            waveDirection: Math.round(Math.random() * 360)
+            waveDirection: Math.round(Math.random() * 360),
+            source: 'none'
         };
 
         if (!lat || !lon || typeof _wxData === 'undefined') return fallback;
@@ -217,7 +220,9 @@ var RollViewer = (function () {
             windSpeed: nearestWind ? Math.round(nearestWind.wind_speed || 0) : fallback.windSpeed,
             waveHeight: nearestMarine ? parseFloat((nearestMarine.wave_height || 0).toFixed(1)) : fallback.waveHeight,
             wavePeriod: nearestMarine ? Math.round(nearestMarine.wave_period || 8) : fallback.wavePeriod,
-            waveDirection: nearestMarine ? (nearestMarine.wave_direction || 0) : Math.round(Math.random() * 360)
+            waveDirection: nearestMarine ? (nearestMarine.wave_direction || 0) : Math.round(Math.random() * 360),
+            source: nearestMarine ? 'grid' : 'none',
+            at: marine.timestamp || null
         };
     }
 
@@ -308,20 +313,27 @@ var RollViewer = (function () {
         return 1 - Math.pow(1 - t, 3);
     }
 
-    var CAM_START = { x: 70, y: 18, z: 70 };   // 시작 위치도 조금 낮고 가깝게
-    // 정착 시점 — water.png처럼 수면 가까이 낮게(y 13→9) + 살짝 더 당겨(거리 50→43) 파도가 전경에 크게.
-    var CAM_END = { x: 26, y: 9, z: 34 };
+    // 들어올 때 멀리서 → 기본 시점(선미 3/4)으로. 선체 기준 좌표라 침로와 무관하게 같은 쪽에서 본다.
+    var CAM_START = { x: -70, y: 22, z: 60 };
+
+    // 선체-로컬 좌표(+x=선수, +z=우현)를 지금 선수방위로 돌려 월드 오프셋으로
+    function _presetOffset(pos) {
+        var h = (baseHeading + (turnScenarioActive ? turnHeading : 0)) * Math.PI / 180;
+        var c = Math.cos(h), sn = Math.sin(h);
+        return { x: c * pos.x + sn * pos.z, y: pos.y, z: -sn * pos.x + c * pos.z };
+    }
 
     function animateCamera(elapsed) {
         if (!cameraAnimating) return;
 
         var t = Math.min((elapsed - cameraAnimStart) / CAMERA_ANIM_DURATION, 1);
         var e = easeOutCubic(t);
+        var a = _presetOffset(CAM_START), b = _presetOffset(CAM_PRESETS[0].pos);
 
         camera.position.set(
-            shipWorldPos.x + CAM_START.x + (CAM_END.x - CAM_START.x) * e,
-            CAM_START.y + (CAM_END.y - CAM_START.y) * e,
-            shipWorldPos.z + CAM_START.z + (CAM_END.z - CAM_START.z) * e
+            shipWorldPos.x + a.x + (b.x - a.x) * e,
+            a.y + (b.y - a.y) * e,
+            shipWorldPos.z + a.z + (b.z - a.z) * e
         );
         camera.lookAt(shipWorldPos.x, 2, shipWorldPos.z);
 
@@ -390,7 +402,7 @@ var RollViewer = (function () {
             placeholder.innerHTML =
                 '<div class="screen-empty-card roll-empty-card">' +
                     '<i class="fa-solid fa-compass-drafting"></i>' +
-                    '<div class="screen-empty-title">횡요각 예측</div>' +
+                    '<div class="screen-empty-title">횡요 시뮬레이터</div>' +
                     '<div class="screen-empty-sub">지구본에서 선박을 클릭하거나,<br>아래에서 바로 선택하세요</div>' +
                     (ships.length ? '<div class="roll-picker-head">추적 중인 선박 · 한국 근해 우선</div>' : '') +
                     listHtml +
@@ -430,99 +442,40 @@ var RollViewer = (function () {
         simWaveTime = 0;
         _heavePos = 0; _heaveVel = 0; _yawSmooth = 0;
         weather = Object.assign({}, _baseWeather);
-        waterFlowOffset = { x: 0, z: 0 };
 
-        // Build layout DOM — Composition B: 제목줄 / 3D 무대 / 하단 계기 콘솔
+        // 실제 침로에서 시작 — 판정이 '지금 이 배'에 대한 것이 되게. 정보가 없으면 정면파.
+        _realHeading = _aisHeading(ship);
+        if (_realHeading === null) _realHeading = weather.waveDirection || 0;
+        baseHeading = _realHeading;
+        _turnMaxRudder = 35;
+        _compare = false;
+        splitView = false;
+        _riskWin = RollRisk.createWindow();
+        _riskAccum = 0; _judgeAccum = 0;
+
+        // 화면: 3D 무대(전체) 위에 유리 판 — 제목 줄 · 판정 카드 · 조건 패널 · 카메라 · 상세 서랍
         var layout = document.createElement('div');
-        layout.className = 'roll-viewer-layout rv-layout-b';
-
-        var titlebar = buildTitleBar(ship);
-
+        layout.className = 'roll-viewer-layout rv-sim';
         var canvasWrap = document.createElement('div');
-        canvasWrap.className = 'roll-viewer-canvas-wrap';
-
-        // 상세 정보 — 가운데 모달 카드 (모양·딤 배경은 CSS가 담당). 닫기 X 포함.
-        var panel = buildInfoPanel(ship);
-        var drawer = document.createElement('div');
-        drawer.className = 'rv-drawer';
-        drawer.id = 'rv-drawer';
-        var _detailClose = document.createElement('button');
-        _detailClose.className = 'rv-modal-close';
-        _detailClose.setAttribute('aria-label', '닫기');
-        _detailClose.innerHTML = '<i class="fa-solid fa-xmark"></i>';
-        drawer.appendChild(_detailClose);
-        drawer.appendChild(panel);
-
-        layout.appendChild(titlebar);
+        canvasWrap.className = 'roll-viewer-canvas-wrap rv-stage';
+        canvasWrap.id = 'rv-stage';
         layout.appendChild(canvasWrap);
-        // 트레이스 리본 — 무대 아래 in-flow(오버레이 아님)라 캠 프리셋을 가리지 않는다
-        layout.appendChild(buildTraceRibbon());
-        layout.appendChild(drawer);
+        layout.appendChild(buildTitleBar(ship));
+        layout.appendChild(buildVerdictCard());
+        layout.appendChild(buildConditionsPanel());
+        layout.appendChild(buildCameraSeg());
+        layout.appendChild(buildDrawer(ship));
         container.appendChild(layout);
 
         // 수중 틴트 오버레이 — 카메라가 수면 아래로 내려가면 페이드인 (잠수 뷰).
         _underwaterTintEl = document.createElement('div');
         _underwaterTintEl.className = 'rv-underwater-tint';
         canvasWrap.appendChild(_underwaterTintEl);
+        canvasWrap.appendChild(buildCompareLabels());
 
-        // AI 챗 FAB는 전역 유지하되, 하단 트레이스 리본과 겹치지 않게 무대 좌하단으로 올린다.
-        var _cb = document.getElementById('chat-bubble');
-        if (_cb) {
-            _cb.classList.add('rv-chat-shift');
-            _cb.classList.toggle('rv-chat-trace-collapsed', traceCollapsed);
-        }
-
-        // 시뮬레이션 제어 패널 (하단 슬라이드업, 기본 숨김) — 무대 아래 in-flow 막내로 붙어
-        // 열리면 3D 무대를 위로 밀어 올린다 (오른쪽 오버레이로 화면을 덮지 않음).
-        buildTurnScenarioUI(layout);
-
-        // 제목줄 토글 배선
-        // 시뮬=하단 바(보면서 조정), 상세=가운데 모달(읽고 닫기). 모달은 포커스형이라 시뮬과
-        // 상호배타로 연다 (한쪽 열면 다른 쪽 닫힘). 배경 클릭·X로도 닫힌다.
-        var simBtn = document.getElementById('rv-tb-sim');
-        var scenarioEl = document.getElementById('rv-canvas-hud-scenario');
-        var detailBtn = document.getElementById('rv-tb-detail');
-        var _backdrop = document.createElement('div');
-        _backdrop.className = 'rv-modal-backdrop';
-        layout.appendChild(_backdrop);
-        function _showSim(open) {
-            if (scenarioEl) scenarioEl.classList.toggle('rv-sim-open', open);
-            if (simBtn) simBtn.classList.toggle('active', open);
-            // 시뮬 덱 + 트레이스 리본이 동시에 열리면 3D 무대 세로가 너무 좁아진다 —
-            // 덱이 열리면 리본을 접고, 닫히면 사용자가 마지막으로 고른 상태로 복원.
-            if (open) { _traceWasCollapsed = traceCollapsed; _setTraceCollapsed(true); }
-            else _setTraceCollapsed(_traceWasCollapsed);
-            // 하단 시뮬 덱이 열리면 좌하단 AI 챗 FAB/패널이 덱을 가린다 → 덱 동안 숨긴다(페이드).
-            var _cb = document.getElementById('chat-bubble');
-            if (_cb) _cb.classList.toggle('rv-chat-deck-hide', open);
-            var _cp = document.getElementById('chat-panel');
-            if (_cp) _cp.classList.toggle('rv-chat-deck-hide', open);
-        }
-        function _showDetail(open) {
-            drawer.classList.toggle('rv-drawer-open', open);
-            _backdrop.classList.toggle('rv-modal-on', open);
-            if (detailBtn) detailBtn.classList.toggle('active', open);
-        }
-        if (simBtn && scenarioEl) {
-            simBtn.addEventListener('click', function () {
-                var open = !scenarioEl.classList.contains('rv-sim-open');
-                if (open) _showDetail(false);
-                _showSim(open);
-            });
-        }
-        if (detailBtn) {
-            detailBtn.addEventListener('click', function () {
-                var open = !drawer.classList.contains('rv-drawer-open');
-                if (open) _showSim(false);
-                _showDetail(open);
-            });
-        }
-        _backdrop.addEventListener('click', function () { _showDetail(false); });
-        _detailClose.addEventListener('click', function () { _showDetail(false); });
-        // 외부(LLM 등) 호환용 헬퍼
-        _setRightPanel = function (which) { _showSim(which === 'sim'); _showDetail(which === 'detail'); };
-
-        buildCanvasOverlays(canvasWrap);   // 카메라 프리셋 (무대에 떠 있음)
+        _bindConditions();
+        _onKeyDown = function (e) { if (e.key === 'Escape' && _drawerOpen) _setDrawer(false); };
+        document.addEventListener('keydown', _onKeyDown);
 
         // Init Three.js
         initScene(canvasWrap);
@@ -530,7 +483,7 @@ var RollViewer = (function () {
         buildSun();   // sunPosition 따라가는 부드러운 태양 (위치 고정 + 톤다운)
         buildWater();
         buildShip(shipType);
-        if (shipGroup) _clonePredShip();   // 기본은 겹쳐보기 — 예측 선박은 반투명 실루엣
+        if (shipGroup) _clonePredShip();   // 예측 선박(반투명 실루엣)은 모델 비교 때만 보인다
         // 초기 분위기(기본 한낮)에 맞춰 선실 창 발광을 끈다 — 대낮에 불 켜진 창 방지.
         _applyMoodToShipEmissive();
 
@@ -538,11 +491,16 @@ var RollViewer = (function () {
         buildSpray();
         startAnimation();
         _initHistories();
+        _conditionsChanged();
     }
 
+    // 무대는 화면 전체 — 유리 판(왼쪽 레일 · 오른쪽 조건 패널 · 위 제목 줄과 판정 카드 · 아래 카메라)을 뺀
+    // 가운데에 배가 오게 화면 중심을 옮긴다. 나눠보기는 반쪽마다 가운데라 renderSplit 이 지운다.
+    var STAGE_INSET = { left: 80, right: 324, top: 200, bottom: 56 };
     function applyPanelViewOffset(w, h) {
-        // 2분할 모드는 전체 캔버스를 쓰므로 패널 오프셋 불필요.
-        // (드로우는 캔버스 위에 떠 있는 오버레이)
+        if (!camera) return;
+        if (w > 900) camera.setViewOffset(w, h, (STAGE_INSET.right - STAGE_INSET.left) / 2, (STAGE_INSET.bottom - STAGE_INSET.top) / 2, w, h);
+        else camera.clearViewOffset();
     }
 
     // ── initScene(container) ──
@@ -1284,494 +1242,418 @@ var RollViewer = (function () {
 
 
     // ── Turning scenario ──
-    function buildTurnScenarioUI(canvasWrap) {
-        // 상단 중앙 선회 버튼은 제거됨 — 조작은 우상단 시뮬레이션 패널의 버튼으로 통합.
-        // turnBtnEl은 null로 유지(모든 참조가 `if (turnBtnEl)` 가드라 안전).
-        turnBtnEl = null;
+    // ══ 화면 판 — 3D 무대(전체) 위에 유리 판: 제목 줄 · 판정 카드 · 조건 패널 · 카메라 · 상세 서랍 ══
 
-        // (Bottom-left HUD removed — duplicated info that lives in the side panel and prediction modal.)
-
-
-        // Top-right unified scenario status panel.
-        // Shows when turn scenario is active OR any weather/speed/time override is set.
-        // Holds: simulation badge, override list, turn state details — all in one place.
-        // 상시 표시되는 통합 시뮬레이션 패널 (상태 + 조작 버튼). 접기(×) 가능.
-        var scenarioOverlay = document.createElement('div');
-        scenarioOverlay.className = 'rv-canvas-hud-scenario';
-        scenarioOverlay.id = 'rv-canvas-hud-scenario';
-        var _wv = (weather && weather.waveHeight != null) ? weather.waveHeight : 2.5;
-        var _wp = (weather && weather.wavePeriod != null) ? weather.wavePeriod : 8;
-        var _sp = (shipSpeed != null) ? shipSpeed : 10;
-        // 계기 베젤 — 고정 위치명 라벨(위=정면파 · 좌·우=옆파 · 아래=뒷파).
-        // 가운데 선박이 선수 따라 회전하지만 베젤·파도는 고정이라, 선수가 어느 라벨 쪽을
-        // 향하는지로 "옆파=롤 최강"을 글자로 바로 읽게 한다(빨간 호 없이 라벨+게이지로).
-        var _bezelSVG = (function () {
-            // 고정 위치명 라벨만 — 빨간 호는 제거(의미 불명확 + 과한 경보색).
-            // '옆파=롤 최강'은 옆파 라벨(캐우션 톤) + 별도 '횡요 강도' 게이지가 전달한다.
-            var labels =
-                '<text class="rv-bezel-lab" x="50" y="4" text-anchor="middle">정면파</text>' +
-                '<text class="rv-bezel-lab rv-bezel-lab-beam" x="3.5" y="51.5" text-anchor="middle">옆파</text>' +
-                '<text class="rv-bezel-lab rv-bezel-lab-beam" x="96.5" y="51.5" text-anchor="middle">옆파</text>' +
-                '<text class="rv-bezel-lab" x="50" y="99" text-anchor="middle">뒷파</text>';
-            return '<g class="rv-compass-bezel">' + labels + '</g>';
-        })();
-        // 4-컬럼 오퍼레이터 레이아웃 — 하단 풀폭 바에 가로로 펼친다.
-        // 모든 컨트롤 id는 유지되므로 아래 바인딩 코드는 그대로 동작한다.
-        scenarioOverlay.innerHTML =
-            '<div class="rv-scenario-header">' +
-            '<span>시뮬레이션</span>' +
-            '<button type="button" class="rv-scenario-collapse" id="rv-scenario-collapse" title="접기/펼치기"><i class="fa-solid fa-chevron-up"></i></button>' +
-            '</div>' +
-            '<div class="rv-scenario-body" id="rv-scenario-body">' +
-            '<div class="rv-sim-cols">' +
-
-            // ── 1. 환경 (해상 상태 + 하늘 분위기) ──
-            // 하늘은 원래 별도 컬럼이었지만 버튼 한 줄뿐이라 컬럼이 텅 비어 보였다.
-            // 파고·파주기와 같은 행 문법(label + control)으로 환경 그룹에 병합.
-            '<div class="rv-sim-group rv-sim-group-sea">' +
-            '<div class="rv-sim-eyebrow"><i class="fa-solid fa-water rv-eyebrow-ic"></i>환경<span class="rv-sea-state" id="rv-sea-state" data-level="safe">—</span></div>' +
-            '<div class="rv-sim-rows">' +
-            '<div class="rv-sim-row"><label>파고</label><input type="range" id="rv-sim-wave" min="0.5" max="8" step="0.1" data-warn="5" data-danger="6.5" value="' + _wv + '"><span class="rv-sim-val" id="rv-sim-wave-val">' + _wv.toFixed(1) + ' m</span></div>' +
-            '<div class="rv-sim-row"><label>파주기</label><input type="range" id="rv-sim-period" min="4" max="16" step="0.5" value="' + _wp + '"><span class="rv-sim-val" id="rv-sim-period-val">' + _wp.toFixed(1) + ' s</span></div>' +
-            '<div class="rv-sim-row rv-sim-row-sky"><label>하늘</label>' +
-            '<div class="rv-scn-seg rv-sky-seg" role="group" aria-label="하늘 분위기">' +
-            '<button type="button" class="rv-scn-btn" data-sky="day">골든</button>' +
-            '<button type="button" class="rv-scn-btn active" data-sky="noon">한낮</button>' +
-            '<button type="button" class="rv-scn-btn" data-sky="dusk">황혼</button>' +
-            '<button type="button" class="rv-scn-btn" data-sky="night">야간</button>' +
-            '</div>' +
-            '</div>' +
-            '</div>' +
-            '</div>' +
-
-            // ── 2. 선박 (속도 + 선수 조우각 컴퍼스 다이얼) ──
-            '<div class="rv-sim-group rv-sim-group-vessel">' +
-            '<div class="rv-sim-eyebrow"><i class="fa-solid fa-ship rv-eyebrow-ic"></i>선박</div>' +
-            '<div class="rv-sim-vessel">' +
-            '<div class="rv-sim-vessel-left">' +
-            '<div class="rv-sim-rows">' +
-            '<div class="rv-sim-row"><label>속도</label><input type="range" id="rv-sim-speed" min="0" max="25" step="0.5" value="' + _sp + '"><span class="rv-sim-val" id="rv-sim-speed-val">' + _sp.toFixed(1) + ' kt</span></div>' +
-            '</div>' +
-            // 롤 강도 게이지 — 우측 컴퍼스가 아니라 좌측(속도) 옆에 둔다
-            '<div class="rv-roll-gauge" title="조우각에 따른 횡요(좌우 흔들림) 강도 — 옆파일수록 강하고, 정면파면 대신 종요(앞뒤 끄덕임)가 커진다">' +
-            '<span class="rv-roll-gauge-label">횡요 강도</span>' +
-            '<span class="rv-roll-gauge-track"><span class="rv-roll-gauge-fill" id="rv-roll-intensity"></span></span>' +
-            '<span class="rv-roll-gauge-val" id="rv-roll-intensity-val">약함</span>' +
-            '</div>' +
-            '</div>' +
-            '<div class="rv-compass-wrap">' +
-            // 선수 조우각 readout — 다이얼 바로 왼쪽에 붙여 림 옆 여백을 채운다(세로 중앙).
-            '<div class="rv-heading-readout">' +
-            '<span class="rv-heading-lab">선수</span>' +
-            '<span class="rv-sim-val" id="rv-sim-heading-val">정면파 0°</span>' +
-            '</div>' +
-            '<div class="rv-compass" id="rv-compass" tabindex="0" role="slider" aria-label="선수 조우각" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0">' +
-            '<input type="hidden" id="rv-sim-heading" value="0">' +
-            '<svg viewBox="0 0 100 100" class="rv-compass-svg" aria-hidden="true">' +
-            '<defs><radialGradient id="rvCompassWell" cx="50%" cy="50%" r="50%">' +
-                '<stop offset="55%" stop-color="#000" stop-opacity="0"/>' +
-                '<stop offset="100%" stop-color="#000" stop-opacity="0.55"/>' +
-            '</radialGradient></defs>' +
-            '<circle class="rv-compass-ring" cx="50" cy="50" r="38"/>' +
-            '<circle class="rv-compass-well" cx="50" cy="50" r="38" fill="url(#rvCompassWell)"/>' +
-            _bezelSVG +
-            '<g class="rv-compass-ticks">' +
-            '<line x1="50" y1="12" x2="50" y2="18"/>' +
-            '<line x1="50" y1="82" x2="50" y2="88"/>' +
-            '<line class="rv-compass-tick-beam" x1="82" y1="50" x2="88" y2="50"/>' +
-            '<line class="rv-compass-tick-beam" x1="12" y1="50" x2="18" y2="50"/>' +
-            '</g>' +
-            // 레이더 스코프 감 — 외곽 방위 눈금 12개(30° 간격)
-            (function () { var t = ''; for (var gi = 0; gi < 12; gi++) { var ga = gi * 30 * Math.PI / 180, gs = Math.sin(ga), gc = Math.cos(ga); t += '<line x1="' + (50 + 35 * gs).toFixed(1) + '" y1="' + (50 - 35 * gc).toFixed(1) + '" x2="' + (50 + 38 * gs).toFixed(1) + '" y2="' + (50 - 38 * gc).toFixed(1) + '"/>'; } return '<g class="rv-compass-grad">' + t + '</g>'; })() +
-            // 회전 어포던스 — 점선 회전 트랙(돌릴 수 있는 다이얼 신호). 호버 시 밝아짐.
-            '<circle class="rv-compass-rotate-ring" cx="50" cy="50" r="33"/>' +
-            // 파도(고정) — 상단에서 배 쪽으로 내려오는 스웰 체브론 2개
-            '<g class="rv-compass-wave"><path d="M43 7 L50 11 L57 7"/><path d="M43 12 L50 16 L57 12"/></g>' +
-            // 선박 실루엣(회전) — 파도 대비 선수를 돌려 조우각 설정. 뾰족한 끝 = 선수.
-            // id는 rv-compass-needle 유지 → 기존 회전 배선 그대로 동작.
-            '<g class="rv-compass-ship-g" id="rv-compass-needle">' +
-            '<path class="rv-compass-ship" d="M50 20 C45 27 42 34 42 44 L42 63 Q42 69 48 69 L52 69 Q58 69 58 63 L58 44 C58 34 55 27 50 20 Z"/>' +
-            '<path class="rv-compass-ship-deck" d="M50 28 C47 33 45 38 45 45 L45 60 L55 60 L55 45 C55 38 53 33 50 28 Z"/>' +
-            '<rect class="rv-compass-ship-house" x="46.5" y="52" width="7" height="8" rx="1"/>' +
-            '</g>' +
-            '</svg>' +
-            '</div>' +
-            '</div>' +   // /rv-compass-wrap
-            '</div>' +   // /rv-sim-vessel
-            '</div>' +   // /rv-sim-group-vessel
-
-            // ── 3. 시나리오 (직진 기본 세그먼트 + 타각) ──
-            '<div class="rv-sim-group rv-sim-group-scenario">' +
-            '<div class="rv-sim-eyebrow"><i class="fa-solid fa-arrows-turn-right rv-eyebrow-ic"></i>시나리오</div>' +
-            '<div class="rv-scn-seg" role="group" aria-label="시나리오 선택">' +
-            '<button type="button" class="rv-scn-btn active" id="rv-scn-straight" data-scn="straight">직진</button>' +
-            '<button type="button" class="rv-scn-btn" id="rv-scn-port" data-scn="port">좌현</button>' +
-            '<button type="button" class="rv-scn-btn" id="rv-scn-stbd" data-scn="stbd">우현</button>' +
-            '<button type="button" class="rv-scn-btn" id="rv-scn-capsize" data-scn="capsize">전복</button>' +
-            '</div>' +
-            '<div class="rv-sim-rows">' +
-            '<div class="rv-sim-row rv-sim-row-rudder rv-disabled" id="rv-sim-rudder-row"><label>타각</label><input type="range" id="rv-sim-rudder" min="5" max="35" step="1" data-warn="25" data-danger="32" value="35" disabled><span class="rv-sim-val" id="rv-sim-rudder-val">35°</span></div>' +
-            '</div>' +
-            '</div>' +
-
-            // ── 4. 실행 (시나리오에 따라 라벨 변경) ──
-            '<div class="rv-sim-actions">' +
-            '<div class="rv-sim-eyebrow"><i class="fa-solid fa-play rv-eyebrow-ic"></i>실행</div>' +
-            '<div class="rv-sim-actions-btns">' +
-            '<button type="button" class="rv-action-btn rv-action-primary" id="rv-act-run" disabled>직진 운항</button>' +
-            '<button type="button" class="rv-action-btn" id="rv-act-clear">초기화</button>' +
-            '</div>' +
-            '</div>' +
-
-            '</div>' +   // ── /.rv-sim-cols ──
-
-            // ── 진행 상황 — 풀폭 얇은 띠(선회 중에만). 폭을 안 바꿔 덱 가운데가 안 밀린다. ──
-            '<div class="rv-sim-progress" id="rv-sim-progress" hidden>' +
-            '<span class="rv-sim-prog-item"><span class="rv-sim-prog-label">상태</span><span class="rv-scenario-turn-val" id="rv-turn-phase">직진</span></span>' +
-            '<span class="rv-sim-prog-item"><span class="rv-sim-prog-label">침로</span><span class="rv-scenario-turn-val" id="rv-turn-heading">000°</span></span>' +
-            '<span class="rv-sim-prog-item"><span class="rv-sim-prog-label">타각</span><span class="rv-scenario-turn-val" id="rv-turn-rudder">0°</span></span>' +
-            '<span class="rv-turn-progress"><span class="rv-turn-progress-fill" id="rv-turn-progress-fill"></span></span>' +
-            '</div>' +
-
-            '</div>';   // ── /.rv-scenario-body ──
-        canvasWrap.appendChild(scenarioOverlay);
-
-        // 접기 토글
-        var collapseBtn = document.getElementById('rv-scenario-collapse');
-        if (collapseBtn) {
-            collapseBtn.addEventListener('click', function (e) {
-                e.preventDefault();
-                scenarioOverlay.classList.toggle('collapsed');
-                var icon = collapseBtn.querySelector('i');
-                if (icon) {
-                    if (scenarioOverlay.classList.contains('collapsed')) {
-                        icon.className = 'fa-solid fa-chevron-down';
-                    } else {
-                        icon.className = 'fa-solid fa-chevron-up';
-                    }
-                }
-            });
-        }
-
-        // 하늘 분위기 세그먼트 — 클릭 즉시 setSkyMood 적용 (clock 무시, 기본 골든)
-        var skySeg = scenarioOverlay.querySelector('.rv-sky-seg');
-        if (skySeg) {
-            // reflect the active mood in case a prior session left a non-default one
-            skySeg.querySelectorAll('.rv-scn-btn').forEach(function (b) {
-                b.classList.toggle('active', b.getAttribute('data-sky') === _activeMood);
-            });
-            skySeg.addEventListener('click', function (e) {
-                var btn = e.target.closest('.rv-scn-btn');
-                if (!btn) return;
-                var mood = btn.getAttribute('data-sky');
-                if (!mood) return;
-                skySeg.querySelectorAll('.rv-scn-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
-                setSkyMood(mood);
-            });
-        }
-
-        // 슬라이더 바인딩 — 입력 시 라벨 갱신 + 시뮬레이션 오버라이드 적용
-        function _simFill(el) {
-            var min = parseFloat(el.min) || 0, max = parseFloat(el.max) || 100;
-            var val = parseFloat(el.value);
-            el.style.setProperty('--rv-sim-fill', ((val - min) / (max - min) * 100) + '%');
-            // 슬라이더 fill은 항상 --primary로 통일한다. 위험 구간 빨강/주황 틴트는 제거 —
-            // 기본 타각 35°가 곧장 빨강으로 보여 오해를 샀고, 위험도는 해상상태 배지·선회상태가 따로 표시한다.
-            el.style.setProperty('--rv-sim-fill-color', 'var(--primary)');
-        }
-        // Douglas sea-state label from wave height — context for the 해상 상태 group.
-        function _updateSeaState(h) {
-            var el = document.getElementById('rv-sea-state');
-            if (!el) return;
-            var grade, label, level;
-            if (h < 1.25)      { grade = 3; label = '약한 너울'; level = 'safe'; }
-            else if (h < 2.5)  { grade = 4; label = '약간 거침'; level = 'safe'; }
-            else if (h < 4)    { grade = 5; label = '거침';      level = 'caution'; }
-            else if (h < 6)    { grade = 6; label = '매우 거침'; level = 'warning'; }
-            else               { grade = 7; label = '높은 파도'; level = 'danger'; }
-            el.textContent = grade + ' · ' + label;
-            el.dataset.level = level;
-        }
-        function _bindSimSlider(id, valId, fmt, apply) {
-            var el = document.getElementById(id);
-            var vEl = document.getElementById(valId);
-            if (!el) return;
-            _simFill(el);   // initial fill for the default value
-            el.addEventListener('input', function () {
-                var v = parseFloat(el.value);
-                if (vEl) vEl.textContent = fmt(v);
-                _simFill(el);
-                apply(v);
-            });
-        }
-        _bindSimSlider('rv-sim-wave', 'rv-sim-wave-val', function (v) { return v.toFixed(1) + ' m'; }, function (v) { setScenarioOverride({ waveHeight: v }); _updateSeaState(v); });
-        _updateSeaState(parseFloat((document.getElementById('rv-sim-wave') || {}).value) || _wv);   // initial sea-state label
-        _bindSimSlider('rv-sim-period', 'rv-sim-period-val', function (v) { return v.toFixed(1) + ' s'; }, function (v) { setScenarioOverride({ wavePeriod: v }); });
-        _bindSimSlider('rv-sim-speed', 'rv-sim-speed-val', function (v) { return v.toFixed(1) + ' kt'; }, function (v) { setScenarioOverride({ shipSpeed: v }); });
-        _bindSimSlider('rv-sim-rudder', 'rv-sim-rudder-val', function (v) { return v.toFixed(0) + '°'; }, function (v) { _turnMaxRudder = v; });
-
-        // 선수방위 — 파향 대비 조우각으로 라벨링(정면/옆/뒷파). baseHeading이 롤 크기를 좌우한다.
-        function _encLabel(h) {
-            var wd = (weather && weather.waveDirection) || 0;
-            var rel = (((wd - h) % 360) + 360) % 360;       // 0–360
-            var off = rel > 180 ? 360 - rel : rel;          // 0(정면)–180(뒷) off-bow
-            var ang = Math.round(off);
-            if (off < 35) return '정면파 ' + ang + '°';
-            if (off > 145) return '뒷파 ' + ang + '°';
-            if (off >= 55 && off <= 125) return '옆파 ' + ang + '°';
-            return '사파 ' + ang + '°';
-        }
-        // ── 선수 컴퍼스 다이얼 — 조우각(파향 대비)을 회전으로 설정 ──
-        // 화면각 θ(상=0, 시계방향)을 끌면 baseHeading=(파향-θ). θ=rel 이라 _encLabel과 정합:
-        // θ=0 정면파 · θ=90 옆파(우현) · θ=180 뒷파 · θ=270 옆파(좌현).
-        var compassEl = document.getElementById('rv-compass');
-        var needleEl = document.getElementById('rv-compass-needle');
-        var headingInput = document.getElementById('rv-sim-heading');
-        var headingValEl = document.getElementById('rv-sim-heading-val');
-        var intensityFill = document.getElementById('rv-roll-intensity');
-        var intensityValEl = document.getElementById('rv-roll-intensity-val');
-        var _needleAngle = 0;   // 연속 니들 각(도) — 0/360 경계에서 한 바퀴 도는 것 방지(최단 경로 추적)
-        function _compassSet(deg) {
-            deg = ((Math.round(deg) % 360) + 360) % 360;
-            baseHeading = deg;
-            if (headingInput) headingInput.value = deg;
-            if (compassEl) compassEl.setAttribute('aria-valuenow', deg);
-            var wd = (weather && weather.waveDirection) || 0;
-            var theta = (((wd - deg) % 360) + 360) % 360;   // 화면 니들 각(0~360)
-            // 최단 경로로 연속 각 갱신 → CSS 전환이 경계에서 빙 돌지 않고 매끄럽게 미끄러진다.
-            var d = theta - (((_needleAngle % 360) + 360) % 360);
-            if (d > 180) d -= 360; else if (d < -180) d += 360;
-            _needleAngle += d;
-            if (needleEl) needleEl.setAttribute('transform', 'rotate(' + _needleAngle + ' 50 50)');
-            if (headingValEl) headingValEl.textContent = _encLabel(deg);
-            // 예상 롤 강도 — 4120 라인의 롤 물리와 동일한 beamFactor(0.2~1.0). 옆파일수록 강함.
-            var beamFactor = 0.2 + 0.8 * Math.abs(Math.sin(theta * Math.PI / 180));
-            if (intensityFill) {
-                intensityFill.style.width = Math.round(beamFactor * 100) + '%';
-                var lvl = beamFactor >= 0.82 ? 'danger' : beamFactor >= 0.5 ? 'caution' : 'safe';
-                intensityFill.dataset.level = lvl;
-                if (intensityValEl) {
-                    intensityValEl.textContent = lvl === 'danger' ? '강함' : lvl === 'caution' ? '보통' : '약함';
-                    intensityValEl.dataset.level = lvl;
-                }
-            }
-        }
-        // ── 타륜(helm) 조작 — 절대각 점프가 아니라 '잡고 돌리는' 상대 회전 ──
-        // 포인터의 각도 변화량(Δ)만큼 선수를 돌린다. 잡은 손잡이가 포인터를 따라와 실제 키를 돌리는 느낌.
-        var _lastPtrAngle = null;
-        var _helmTurned = false;   // 이번 드래그에서 실제 회전을 시작했는지(선미 뷰 1회 전환용)
-        function _ptrAngle(ev) {
-            var r = compassEl.getBoundingClientRect();
-            var px = ev.clientX - (r.left + r.width / 2);
-            var py = ev.clientY - (r.top + r.height / 2);
-            return { ang: Math.atan2(px, -py) * 180 / Math.PI, rad: Math.sqrt(px * px + py * py), w: r.width };
-        }
-        function _helmDrag(ev) {
-            if (!compassEl) return;
-            var a = _ptrAngle(ev);
-            // 중심 근처 데드존 — 미세 이동에도 각도가 휙 튀므로 기준만 갱신하고 회전은 보류.
-            if (a.rad < a.w * 0.12) { _lastPtrAngle = a.ang; return; }
-            if (_lastPtrAngle === null) { _lastPtrAngle = a.ang; return; }
-            var d = a.ang - _lastPtrAngle;
-            if (d > 180) d -= 360; else if (d < -180) d += 360;   // 최단 경로(한 바퀴 넘김 처리)
-            _lastPtrAngle = a.ang;
-            if (Math.abs(d) < 0.01) return;
-            // 실제로 돌리기 시작하면 카메라를 선미 뒤로 → 조타석에서 직접 조종하는 시점
-            if (!_helmTurned) { _helmTurned = true; animateCameraToPreset({ x: -32, y: 13, z: 0 }); }
-            _compassSet(baseHeading - d);   // 포인터가 시계방향이면 선수도 따라 돈다
-        }
-        if (compassEl) {
-            // Pointer capture → 드래그 중 포인터가 벗어나도 추적, window 리스너 누수 없음.
-            compassEl.addEventListener('pointerdown', function (ev) {
-                ev.preventDefault();
-                try { compassEl.setPointerCapture(ev.pointerId); } catch (e) {}
-                _lastPtrAngle = _ptrAngle(ev).ang;   // 잡은 지점 기준 — 점프 없이 여기서부터 회전
-                _helmTurned = false;
-                compassEl.classList.add('rv-compass-turning');
-            });
-            compassEl.addEventListener('pointermove', function (ev) {
-                if (compassEl.hasPointerCapture && compassEl.hasPointerCapture(ev.pointerId)) _helmDrag(ev);
-            });
-            var _helmRelease = function (ev) {
-                _lastPtrAngle = null;
-                compassEl.classList.remove('rv-compass-turning');
-                try { compassEl.releasePointerCapture(ev.pointerId); } catch (e) {}
-            };
-            compassEl.addEventListener('pointerup', _helmRelease);
-            compassEl.addEventListener('pointercancel', _helmRelease);
-            compassEl.addEventListener('keydown', function (ev) {
-                if (ev.key === 'ArrowRight' || ev.key === 'ArrowUp') { _compassSet(baseHeading - 5); ev.preventDefault(); }
-                else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown') { _compassSet(baseHeading + 5); ev.preventDefault(); }
-            });
-        }
-        // 초기 = 정면파(조우각 0). baseHeading=파향이라야 encounter=0 → 바우가 위쪽 wave 마커를 정면으로 본다.
-        _compassSet((weather && weather.waveDirection) || 0);
-
-        // 슬라이더 값 복원 헬퍼
-        function _resetSim(id, valId, val, fmt) {
-            var el = document.getElementById(id);
-            var vEl = document.getElementById(valId);
-            if (el) { el.value = val; _simFill(el); }
-            if (vEl) vEl.textContent = fmt(val);
-        }
-
-        // ── 시나리오 세그먼트 (직진 기본) + 실행 ──
-        // simScenario = 의도(직진/좌현/우현/전복). 실행 버튼이 실제 시작/정지를 담당.
-        var simScenario = 'straight';
-        var scnBtns = {
-            straight: document.getElementById('rv-scn-straight'),
-            port: document.getElementById('rv-scn-port'),
-            stbd: document.getElementById('rv-scn-stbd'),
-            capsize: document.getElementById('rv-scn-capsize')
-        };
-        var runBtn = document.getElementById('rv-act-run');
-        var rudderRow = document.getElementById('rv-sim-rudder-row');
-        var rudderInput = document.getElementById('rv-sim-rudder');
-        function _syncSimUI() {
-            Object.keys(scnBtns).forEach(function (k) {
-                if (scnBtns[k]) scnBtns[k].classList.toggle('active', k === simScenario);
-            });
-            var rudderOn = (simScenario === 'port' || simScenario === 'stbd');
-            if (rudderRow) rudderRow.classList.toggle('rv-disabled', !rudderOn);
-            if (rudderInput) rudderInput.disabled = !rudderOn;
-            if (!runBtn) return;
-            runBtn.classList.remove('active');
-            if (simScenario === 'straight') {
-                runBtn.textContent = '직진 운항';
-                runBtn.disabled = true;
-            } else if (simScenario === 'capsize') {
-                runBtn.disabled = false;
-                if (_capsize) { runBtn.textContent = '정지'; runBtn.classList.add('active'); }
-                else runBtn.textContent = '전복 시작';
-            } else {   // port | stbd
-                runBtn.disabled = false;
-                if (turnScenarioActive) { runBtn.textContent = '선회 정지'; runBtn.classList.add('active'); }
-                else runBtn.textContent = '선회 시작';
-            }
-        }
-        function _selectScenario(scn) {
-            simScenario = scn;
-            // 좌현↔우현 전환은 선회 진행 중이면 라이브 반영(정지 안 함).
-            if (scn === 'straight') { setTurnScenario(false); clearCapsize(); }
-            else if (scn === 'port') { turnDirection = -1; clearCapsize(); }
-            else if (scn === 'stbd') { turnDirection = 1; clearCapsize(); }
-            else if (scn === 'capsize') { setTurnScenario(false); }
-            _syncSimUI();
-        }
-        Object.keys(scnBtns).forEach(function (k) {
-            if (scnBtns[k]) scnBtns[k].addEventListener('click', function () { _selectScenario(k); });
-        });
-        if (runBtn) runBtn.addEventListener('click', function () {
-            if (simScenario === 'capsize') {
-                if (_capsize) { clearCapsize(); simScenario = 'straight'; }
-                else triggerCapsize(turnDirection || 1, 0);
-            } else if (simScenario === 'port' || simScenario === 'stbd') {
-                if (turnScenarioActive) { setTurnScenario(false); simScenario = 'straight'; }
-                else setTurnScenario(true, turnDirection);
-            }
-            _syncSimUI();
-        });
-
-        // 초기화 = 완전 복귀: 선회 정지 + 전복 취소 + 날씨/속도 해제 + 슬라이더·선수·시나리오 원복
-        var actClear = document.getElementById('rv-act-clear');
-        if (actClear) actClear.addEventListener('click', function () {
-            setTurnScenario(false);
-            clearCapsize();
-            clearScenarioOverride();
-            var bw = _baseWeather || {};
-            _resetSim('rv-sim-wave', 'rv-sim-wave-val', bw.waveHeight != null ? bw.waveHeight : 2.5, function (v) { return parseFloat(v).toFixed(1) + ' m'; });
-            _resetSim('rv-sim-period', 'rv-sim-period-val', bw.wavePeriod != null ? bw.wavePeriod : 8, function (v) { return parseFloat(v).toFixed(1) + ' s'; });
-            _resetSim('rv-sim-speed', 'rv-sim-speed-val', _baseShipSpeed != null ? _baseShipSpeed : 10, function (v) { return parseFloat(v).toFixed(1) + ' kt'; });
-            _resetSim('rv-sim-rudder', 'rv-sim-rudder-val', 35, function (v) { return parseFloat(v).toFixed(0) + '°'; });
-            _compassSet((weather && weather.waveDirection) || 0);   // 정면파로 복귀
-            _turnMaxRudder = 35;
-            turnDirection = 1;
-            simScenario = 'straight';
-            _syncSimUI();
-        });
-
-        _syncSimUI();   // 초기 상태 반영(직진)
-
-        // 진행 상황 띠(선회 중에만) 토글 참조
-        turnHudEl = document.getElementById('rv-sim-progress');
+    function _txt(id, s) {
+        var e = document.getElementById(id);
+        if (e && e.textContent !== s) e.textContent = s;
     }
 
-    // ── Title bar (top): back · ship identity · view-mode + control toggles ──
+    function _debounce(fn, ms) {
+        var t = null;
+        return function () {
+            var a = arguments;
+            clearTimeout(t);
+            t = setTimeout(function () { fn.apply(null, a); }, ms);
+        };
+    }
+
+    var DIR8_KO = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+    function _bearingKo(d) { return DIR8_KO[Math.round((((d % 360) + 360) % 360) / 45) % 8]; }
+
+    // AIS 선수방위(없으면 대지침로) — 511·360 은 '정보 없음'
+    function _aisHeading(ship) {
+        var h = parseFloat(ship && ship.heading);
+        if (h >= 0 && h < 360) return h;
+        var c = parseFloat(ship && ship.cog);
+        if (c >= 0 && c < 360) return c;
+        return null;
+    }
+
+    // 파가 오는 쪽이 선수에서 몇 도 벗어났나(0 = 정면파, 90 = 옆파, 180 = 뒷파)
+    function _offBow(h) {
+        var rel = ((((weather && weather.waveDirection) || 0) - h) % 360 + 360) % 360;
+        return rel > 180 ? 360 - rel : rel;
+    }
+    function _encLabel(h) {
+        var off = _offBow(h), ang = Math.round(off);
+        if (off < 35) return '정면파 ' + ang + '°';
+        if (off > 145) return '뒷파 ' + ang + '°';
+        if (off >= 55 && off <= 125) return '옆파 ' + ang + '°';
+        return '사파 ' + ang + '°';
+    }
+
+    // Douglas 해상 상태 — 파고로
+    function _seaState(h) {
+        if (h < 1.25) return '3 · 약한 너울';
+        if (h < 2.5) return '4 · 약간 거침';
+        if (h < 4) return '5 · 거침';
+        if (h < 6) return '6 · 매우 거침';
+        return '7 · 높은 파도';
+    }
+
+    // ── 제목 줄: ← 지구본 · 선명 · [한 척 | 모델 비교] · [상세] ──
     function buildTitleBar(ship) {
         var name = (ship && ship.name && ship.name !== 'UNKNOWN') ? _escHtml(ship.name) : ('MMSI ' + (ship && ship.mmsi || '—'));
-        var typeKo = SHIP_TYPE_KO[getShipTypeKey(ship)] || '기타';
-        var lenTxt = (ship && parseFloat(ship.length)) ? Math.round(parseFloat(ship.length)) + 'm' : '';
-        var bar = document.createElement('div');
-        bar.className = 'rv-titlebar';
+        var typeKo = SHIP_TYPE_KO[shipType] || '기타';
+        var lenTxt = parseFloat(ship && ship.length) ? Math.round(parseFloat(ship.length)) + 'm' : '';
+        var sogTxt = sogSignalLost ? '' : shipSpeed.toFixed(1) + ' kn';
+        var bar = document.createElement('header');
+        bar.className = 'rv-titlebar rv-glass';
         bar.innerHTML =
-            '<button class="rv-tb-back" id="rv-tb-back" title="지구본으로"><i class="fa-solid fa-arrow-left"></i><span>지구본</span></button>' +
+            '<button class="rv-tb-back" id="rv-tb-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>지구본</span></button>' +
             '<div class="rv-tb-id">' +
                 '<span class="rv-tb-name">' + name + '</span>' +
-                '<span class="rv-tb-meta">' + typeKo + (lenTxt ? ' · ' + lenTxt : '') + '</span>' +
+                '<span class="rv-tb-meta">' + [typeKo, lenTxt, sogTxt].filter(Boolean).join(' · ') + '</span>' +
             '</div>' +
-            '<div class="rv-tb-actions">' +
-                '<div class="rv-viewseg" role="group" aria-label="3D 보기 방식">' +
-                    '<button class="rv-viewseg-btn active" id="rv-view-overlay" title="물리 모델·AI 예측을 겹쳐서 비교"><i class="fa-solid fa-clone"></i><span>겹쳐보기</span></button>' +
-                    '<button class="rv-viewseg-btn" id="rv-view-split" title="물리 모델·AI 예측을 좌우로 나눠보기"><i class="fa-solid fa-table-columns"></i><span>나눠보기</span></button>' +
+            '<div class="rv-seg" role="group" aria-label="보기">' +
+                '<button class="rv-seg-btn active" id="rv-mode-single" aria-pressed="true">한 척</button>' +
+                '<button class="rv-seg-btn" id="rv-mode-compare" aria-pressed="false">모델 비교</button>' +
+            '</div>' +
+            '<div class="rv-compare-opts" id="rv-compare-opts" hidden>' +
+                '<div class="rv-seg rv-seg-sm" role="group" aria-label="모델 비교 방식">' +
+                    '<button class="rv-seg-btn active" id="rv-view-overlay" aria-pressed="true">겹쳐보기</button>' +
+                    '<button class="rv-seg-btn" id="rv-view-split" aria-pressed="false">나눠보기</button>' +
                 '</div>' +
-                '<button class="rv-tb-btn" id="rv-tb-sim" title="시뮬레이션 제어"><i class="fa-solid fa-sliders"></i><span>시뮬레이션</span></button>' +
-                '<button class="rv-tb-btn" id="rv-tb-detail" title="상세 정보"><i class="fa-solid fa-circle-info"></i><span>상세</span></button>' +
-            '</div>';
+                (RollPrediction.isMock ? '<span class="rv-mock-tag">AI 예측 · 준비 중</span>' : '') +
+            '</div>' +
+            '<button class="rv-tb-btn" id="rv-tb-detail" aria-expanded="false" aria-controls="rv-drawer"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>상세</span></button>';
         bar.querySelector('#rv-tb-back').addEventListener('click', function () {
             if (window.LayoutManager) LayoutManager.closeDedicatedPanel();
         });
+        bar.querySelector('#rv-mode-single').addEventListener('click', function () { setCompareMode(false); });
+        bar.querySelector('#rv-mode-compare').addEventListener('click', function () { setCompareMode(true); });
         bar.querySelector('#rv-view-overlay').addEventListener('click', function () { setShipViewMode(true); });
         bar.querySelector('#rv-view-split').addEventListener('click', function () { setShipViewMode(false); });
+        bar.querySelector('#rv-tb-detail').addEventListener('click', function () { _setDrawer(!_drawerOpen); });
         return bar;
     }
 
-    // ── Camera presets (float in the 3D stage) ──
-    function buildCanvasOverlays(canvasWrap) {
-        var camGroup = document.createElement('div');
-        camGroup.className = 'rv-cam-presets';
+    // ── 판정 카드 — 화면의 주인공 "이 배가 위험하게 흔들리나" ──
+    var LEVEL_KO = { safe: '안전', caution: '주의', danger: '위험' };
+    var SPARK_W = 160, SPARK_H = 44, SPARK_MAX = RollPhysics.MAX_ROLL_DEG;
 
-        var presets = CAM_PRESETS;
+    function buildVerdictCard() {
+        var T = RollRisk.THRESHOLDS, H = SPARK_H, W = SPARK_W;
+        var y = function (deg) { return H / 2 - deg / SPARK_MAX * H / 2; };
+        var band = function (y1, y2, cls) {
+            return '<rect class="' + cls + '" x="0" width="' + W + '" y="' + y1.toFixed(1) + '" height="' + (y2 - y1).toFixed(1) + '"/>';
+        };
+        var yD = y(T.dangerMaxDeg), yC = y(T.cautionMaxDeg);
+        var el = document.createElement('section');
+        el.className = 'rv-verdict rv-glass';
+        el.id = 'rv-verdict';
+        el.dataset.level = 'safe';
+        el.setAttribute('aria-label', '횡요 위험 판정');
+        el.innerHTML =
+            '<span class="rv-v-pill"><i aria-hidden="true"></i><span id="rv-v-level">안전</span></span>' +
+            '<div class="rv-v-why"><b id="rv-v-reason" aria-live="polite">조건 반영 중…</b><span id="rv-v-sub">조건 반영 중…</span></div>' +
+            '<svg class="rv-v-spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="최근 90초 횡요 흐름 — 띠는 주의·위험 기준">' +
+                band(0, yD, 'rv-sp-danger') + band(H - yD, H, 'rv-sp-danger') +
+                band(yD, yC, 'rv-sp-caution') + band(H - yC, H - yD, 'rv-sp-caution') +
+                '<line class="rv-sp-zero" x1="0" x2="' + W + '" y1="' + H / 2 + '" y2="' + H / 2 + '"/>' +
+                '<polyline class="rv-sp-line" id="rv-v-spark" points=""/>' +
+            '</svg>' +
+            '<div class="rv-v-roll"><strong id="rv-v-now">0.0°</strong><small id="rv-v-max">—</small></div>';
+        return el;
+    }
 
-        presets.forEach(function (p) {
-            var btn = document.createElement('button');
-            btn.className = 'rv-cam-btn';
-            btn.innerHTML = '<i class="fa-solid ' + p.icon + '"></i><span>' + p.label + '</span>';
-            btn.title = p.label + ' 시점';
-            btn.addEventListener('click', function () {
-                animateCameraToPreset(p.pos);
+    function _updateVerdict() {
+        var el = document.getElementById('rv-verdict');
+        if (!el || !_riskWin) return;
+        var te = _currentEncounterT();
+        var r = RollRisk.judge({ win: _riskWin, naturalT: naturalRollPeriod, encounterT: te });
+        var T = RollRisk.THRESHOLDS, st = r.stats, span = Math.round(st.spanS);
+        if (el.dataset.level !== r.level) { el.dataset.level = r.level; _txt('rv-v-level', LEVEL_KO[r.level]); }
+        var margin = (isFinite(te) && te > 0 && naturalRollPeriod) ? Math.abs(te - naturalRollPeriod) : null;
+        _txt('rv-v-reason', r.reasons[0] || ('잠정 기준 안' + (margin !== null ? ' · 공진 여유 ' + margin.toFixed(1) + '초' : '')));
+        _txt('rv-v-sub', r.settling ? '조건 반영 중…'
+            : '최근 ' + span + '초 RMS ' + st.rms.toFixed(1) + '° · 잠정 기준(주의 ' + T.cautionMaxDeg + '° / 위험 ' + T.dangerMaxDeg + '°)');
+        _txt('rv-v-max', '최근 ' + span + '초 최대 ' + st.maxAbs.toFixed(1) + '°');
+        var line = document.getElementById('rv-v-spark');
+        if (line) line.setAttribute('points', RollRisk.sparkPoints(_riskWin, SPARK_W, SPARK_H, SPARK_MAX));
+    }
+
+    // 판정 창에 물리 모델 횡요를 10 Hz 로 쌓는다. 현재값·비교 라벨은 그때, 판정은 4 Hz.
+    function _riskSample(dt, now, roll, pred) {
+        if (!_riskWin) return;
+        _riskAccum += dt;
+        _judgeAccum += dt;
+        if (_riskAccum >= TRACE_DT) {
+            _riskAccum = 0;
+            RollRisk.push(_riskWin, now, roll);
+            _txt('rv-v-now', Math.abs(roll).toFixed(1) + '°');
+            if (_compare) {
+                _txt('rv-real-roll', Math.abs(roll).toFixed(1) + '°');
+                _txt('rv-pred-roll', Math.abs(pred).toFixed(1) + '°');
+                if (!RollPrediction.isMock) {
+                    _txt('rv-clino-gap', Math.abs(roll - pred).toFixed(1) + '°');
+                    _txt('rv-rmse', RollPrediction.computeRMSE(rollHistory, predRollHistory).toFixed(1) + '°');
+                }
+            }
+        }
+        if (_judgeAccum >= 0.25) { _judgeAccum = 0; _updateVerdict(); }
+    }
+
+    // 조건이 바뀌면 판정 창을 비우고(새 조건의 흔들림만 본다) 공진 분석·조건 패널을 새로 그린다
+    function _conditionsChanged() {
+        if (_riskWin) RollRisk.reset(_riskWin);
+        updateAnalysis();
+        _syncConditionsUI();
+        _updateVerdict();
+    }
+
+    // ── 시뮬레이션 조건 — 오른쪽 상시 패널. 바꾸면 바로 반영(실행 버튼 없음) ──
+    function _slider(label, id, min, max, step, note) {
+        return '<div class="rv-row"><label for="' + id + '">' + label + (note ? '<small>' + note + '</small>' : '') + '</label>' +
+            '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '">' +
+            '<output id="' + id + '-val" for="' + id + '"></output></div>';
+    }
+
+    function buildConditionsPanel() {
+        var el = document.createElement('aside');
+        el.className = 'rv-cond rv-glass-panel';
+        el.id = 'rv-cond';
+        el.setAttribute('aria-label', '시뮬레이션 조건');
+        el.innerHTML =
+            '<header class="rv-cond-head"><h3>시뮬레이션 조건</h3>' +
+                '<button type="button" class="rv-link" id="rv-cond-reset">실제 기상으로 되돌리기</button></header>' +
+            '<div class="rv-grp">해상<span id="rv-sea-state"></span></div>' +
+            _slider('파고', 'rv-sim-wave', 0.5, 8, 0.1) +
+            _slider('주기', 'rv-sim-period', 4, 16, 0.5) +
+            '<div class="rv-row rv-row-ro"><span class="rv-row-lab">파향<small>오는 쪽</small></span><span></span><output id="rv-cond-wavedir"></output></div>' +
+            '<div class="rv-row rv-row-seg"><span class="rv-row-lab">하늘</span>' +
+                '<div class="rv-seg rv-seg-sm rv-sky-seg" role="group" aria-label="하늘">' +
+                    '<button type="button" class="rv-seg-btn" data-sky="day">골든</button>' +
+                    '<button type="button" class="rv-seg-btn" data-sky="noon">한낮</button>' +
+                    '<button type="button" class="rv-seg-btn" data-sky="dusk">황혼</button>' +
+                    '<button type="button" class="rv-seg-btn" data-sky="night">야간</button>' +
+                '</div></div>' +
+            '<div class="rv-grp">운항</div>' +
+            _slider('속력', 'rv-sim-speed', 0, 25, 0.5) +
+            _slider('침로', 'rv-sim-heading', 0, 180, 1, '파향 대비') +
+            '<div class="rv-row rv-row-seg"><span class="rv-row-lab">선회</span>' +
+                '<div class="rv-seg rv-seg-sm" role="group" aria-label="선회">' +
+                    '<button type="button" class="rv-seg-btn" data-scn="straight">직진</button>' +
+                    '<button type="button" class="rv-seg-btn" data-scn="port">좌선회</button>' +
+                    '<button type="button" class="rv-seg-btn" data-scn="stbd">우선회</button>' +
+                '</div></div>' +
+            _slider('타각', 'rv-sim-rudder', 5, 35, 1) +
+            '<div class="rv-turn-prog" id="rv-sim-progress" hidden>' +
+                '<span><small>상태</small><b id="rv-turn-phase">직진</b></span>' +
+                '<span><small>침로</small><b id="rv-turn-heading">000°</b></span>' +
+                '<span><small>타각</small><b id="rv-turn-rudder">0°</b></span>' +
+                '<i class="rv-turn-bar"><i id="rv-turn-progress-fill"></i></i>' +
+            '</div>' +
+            '<div class="rv-reso" id="rv-reso" data-level="safe">' +
+                '<div class="rv-reso-t"><span>공진 여유<small>조우주기와 고유주기 차</small></span><b id="rv-reso-val">—</b></div>' +
+                '<div class="rv-reso-bar"><i id="rv-reso-mark"></i></div>' +
+                '<div class="rv-reso-lg"><span>위험 &lt;1s</span><span>주의 &lt;2.5s</span><span>여유</span></div>' +
+            '</div>' +
+            '<div class="rv-src"><span>기상 출처</span><span id="rv-src-val"></span></div>' +
+            '<button type="button" class="rv-quiet" id="rv-capsize">전복 연출</button>';
+        return el;
+    }
+
+    function _bindConditions() {
+        var apply = _debounce(function (key, v) {
+            if (key === 'heading') {
+                baseHeading = (((weather.waveDirection || 0) - v) % 360 + 360) % 360;
+                _conditionsChanged();
+            } else if (key === 'rudder') {
+                _turnMaxRudder = v;
+                _conditionsChanged();
+            } else {
+                var o = {}; o[key] = v;
+                setScenarioOverride(o);
+            }
+        }, 150);
+        var keys = { 'rv-sim-wave': 'waveHeight', 'rv-sim-period': 'wavePeriod', 'rv-sim-speed': 'shipSpeed', 'rv-sim-heading': 'heading', 'rv-sim-rudder': 'rudder' };
+        Object.keys(keys).forEach(function (id) {
+            var el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('input', function () {
+                var v = parseFloat(el.value);
+                _showSlider(el, v);
+                apply(keys[id], v);
             });
-            camGroup.appendChild(btn);
         });
-        canvasWrap.appendChild(camGroup);
+        var sky = document.querySelector('.rv-sky-seg');
+        if (sky) sky.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-sky]');
+            if (!b) return;
+            setSkyMood(b.getAttribute('data-sky'));
+            _syncConditionsUI();
+        });
+        var scn = document.querySelector('#rv-cond [data-scn]');
+        if (scn) scn.parentNode.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-scn]');
+            if (!b) return;
+            var k = b.getAttribute('data-scn');
+            if (k === 'straight') setTurnScenario(false);
+            else {
+                var dir = k === 'port' ? -1 : 1;
+                if (turnScenarioActive) { turnDirection = dir; _conditionsChanged(); }   // 선회 중 방향만 바꾼다
+                else setTurnScenario(true, dir);
+            }
+        });
+        document.getElementById('rv-capsize').addEventListener('click', function () {
+            if (_capsize) clearCapsize(); else triggerCapsize(turnDirection || 1, 0);
+        });
+        document.getElementById('rv-cond-reset').addEventListener('click', function () {
+            setTurnScenario(false);
+            clearCapsize();
+            baseHeading = _realHeading;
+            _turnMaxRudder = 35;
+            clearScenarioOverride();
+        });
+    }
 
-        // 물리 모델/AI 예측 화면 라벨 — 겹쳐보기=중앙 범례, 나눠보기=좌/우 분할 위에 표시
-        canvasWrap.classList.add(splitView ? 'rv-stage--split' : 'rv-stage--overlay');
-        var labels = document.createElement('div');
-        labels.className = 'rv-stage-labels';
-        // 라벨 밑에 각 값을, 가운데엔 오차 Δ + RMSE — 오차는 AI 예측이 실제 모델일 때만(임시 값끼리 비교는 의미 없다).
-        labels.innerHTML =
-            '<div class="rv-vlabel rv-vlabel-real" id="rv-vlabel-real"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>물리 모델</span><span class="rv-vlabel-val" id="rv-real-roll">0.0°</span></div>' +
-            '<div class="rv-vlabel rv-vlabel-pred" id="rv-vlabel-pred"><span class="rv-vlabel-head"><i class="rv-vlabel-dot"></i>AI 예측 · 준비 중</span><span class="rv-vlabel-val" id="rv-pred-roll">0.0°</span></div>' +
-            '<div class="rv-stage-center" id="rv-stage-center"' + (RollPrediction.isMock ? ' hidden' : '') + '>' +
-                '<span class="rv-stage-err-lab">오차</span>' +
-                '<span class="rv-stage-errbox"><span class="rv-stage-err-mark">Δ</span><span class="rv-stage-errnum rv-roll-safe" id="rv-clino-gap">0.0°</span></span>' +
-                '<span class="rv-stage-rmse">RMSE <b id="rv-rmse">0.0°</b></span>' +
+    var SLIDER_FMT = {
+        'rv-sim-wave': function (v) { return v.toFixed(1) + ' m'; },
+        'rv-sim-period': function (v) { return v.toFixed(1) + ' s'; },
+        'rv-sim-speed': function (v) { return v.toFixed(1) + ' kn'; },
+        'rv-sim-heading': function (v) { return _encLabel((((weather.waveDirection || 0) - v) % 360 + 360) % 360); },
+        'rv-sim-rudder': function (v) { return Math.round(v) + '°'; }
+    };
+    function _showSlider(el, v) {
+        var min = parseFloat(el.min), max = parseFloat(el.max);
+        el.style.setProperty('--rv-fill', ((v - min) / (max - min) * 100) + '%');
+        _txt(el.id + '-val', SLIDER_FMT[el.id](v));
+    }
+    function _setSlider(id, v) {
+        var el = document.getElementById(id);
+        if (!el || v == null || isNaN(v)) return;
+        if (!el.matches(':active')) el.value = v;   // 끄는 중인 손잡이는 건드리지 않는다
+        _showSlider(el, parseFloat(el.value));
+    }
+
+    function _isModified() {
+        return !!(_scenarioOverride || turnScenarioActive || _capsize ||
+            Math.abs(baseHeading - _realHeading) > 0.5 || _turnMaxRudder !== 35);
+    }
+
+    // 조건 패널을 지금 상태(사용자·AI 어시스턴트가 바꾼 값 포함)로 맞춘다
+    function _syncConditionsUI() {
+        if (!weather || !document.getElementById('rv-cond')) return;
+        _setSlider('rv-sim-wave', weather.waveHeight);
+        _setSlider('rv-sim-period', weather.wavePeriod);
+        _setSlider('rv-sim-speed', shipSpeed);
+        _setSlider('rv-sim-heading', _offBow(baseHeading));
+        _setSlider('rv-sim-rudder', _turnMaxRudder);
+        var rud = document.getElementById('rv-sim-rudder');
+        if (rud) { rud.disabled = !turnScenarioActive; rud.closest('.rv-row').classList.toggle('rv-off', !turnScenarioActive); }
+        _txt('rv-sea-state', _seaState(weather.waveHeight || 0));
+        var wd = weather.waveDirection || 0;
+        _txt('rv-cond-wavedir', _bearingKo(wd) + ' ' + Math.round(((wd % 360) + 360) % 360) + '°');
+        document.querySelectorAll('#rv-cond [data-sky]').forEach(function (b) {
+            var on = b.getAttribute('data-sky') === _activeMood;
+            b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        });
+        var scnNow = !turnScenarioActive ? 'straight' : (turnDirection < 0 ? 'port' : 'stbd');
+        document.querySelectorAll('#rv-cond [data-scn]').forEach(function (b) {
+            var on = b.getAttribute('data-scn') === scnNow;
+            b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        });
+        var prog = document.getElementById('rv-sim-progress');
+        if (prog) prog.hidden = !turnScenarioActive;
+        _txt('rv-capsize', _capsize ? '전복 연출 끝내기' : '전복 연출');
+        var reset = document.getElementById('rv-cond-reset');
+        if (reset) reset.disabled = !_isModified();
+        var bw = _baseWeather || {};
+        var at = bw.at ? new Date(bw.at * 1000) : null;
+        var src = bw.source === 'grid'
+            ? 'Open-Meteo 해양' + (at ? ' · ' + ('0' + at.getHours()).slice(-2) + ':' + ('0' + at.getMinutes()).slice(-2) : '')
+            : '기상 자료 없음 · 임의 값';
+        _txt('rv-src-val', src + (_scenarioOverride ? ' · 조건 바꿈' : ''));
+    }
+
+    // ── 카메라 시점 — 왼쪽 아래 분절 ──
+    function buildCameraSeg() {
+        var el = document.createElement('div');
+        el.className = 'rv-cams rv-glass rv-seg';
+        el.setAttribute('role', 'group');
+        el.setAttribute('aria-label', '카메라 시점');
+        el.innerHTML = CAM_PRESETS.map(function (p) {
+            var on = p.id === 'quarter';
+            return '<button type="button" class="rv-seg-btn' + (on ? ' active' : '') + '" data-cam="' + p.id + '" aria-pressed="' + on + '">' + p.label + '</button>';
+        }).join('');
+        el.addEventListener('click', function (e) {
+            var b = e.target.closest('[data-cam]');
+            if (b) setCameraView(b.getAttribute('data-cam'));
+        });
+        return el;
+    }
+
+    // 모델 비교 때만 보이는 라벨 — 겹쳐보기는 아래 가운데 한 줄, 나눠보기는 반쪽마다
+    function buildCompareLabels() {
+        var el = document.createElement('div');
+        el.className = 'rv-compare-labels';
+        el.innerHTML =
+            '<span class="rv-cl rv-cl-real rv-glass"><i aria-hidden="true"></i>물리 모델<b id="rv-real-roll">0.0°</b></span>' +
+            '<span class="rv-cl rv-cl-pred rv-glass"><i aria-hidden="true"></i>AI 예측 · 준비 중<b id="rv-pred-roll">0.0°</b></span>' +
+            (RollPrediction.isMock ? '' :
+                '<span class="rv-cl rv-cl-err rv-glass">오차<b id="rv-clino-gap">0.0°</b>RMSE<b id="rv-rmse">0.0°</b></span>');
+        return el;
+    }
+
+    // ── 상세 서랍 — 오른쪽에서 조건 패널 위로. 지금 값 · 큰 트레이스 · 선박/기상/공진 분석 ──
+    function buildDrawer(ship) {
+        var el = document.createElement('aside');
+        el.className = 'rv-drawer rv-glass-panel';
+        el.id = 'rv-drawer';
+        el.setAttribute('aria-label', '상세');
+        el.inert = true;
+        el.innerHTML =
+            '<header class="rv-drawer-head"><h3>상세</h3>' +
+                '<button type="button" class="rv-icon-btn" id="rv-drawer-close" aria-label="상세 닫기"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></header>' +
+            '<div class="rv-drawer-body">' +
+                '<div class="roll-viewer-section"><div class="roll-viewer-section-title">지금 (물리 모델)</div>' +
+                    '<div class="rv-info-row"><span class="rv-info-label">횡요각</span><span class="rv-info-value" id="rv-live-roll">—</span></div>' +
+                    '<div class="rv-info-row"><span class="rv-info-label">종요각</span><span class="rv-info-value" id="rv-live-pitch">—</span></div>' +
+                    '<div class="rv-info-row"><span class="rv-info-label">고유 횡요주기</span><span class="rv-info-value" id="rv-live-tn">—</span></div>' +
+                    '<div class="rv-info-row"><span class="rv-info-label">조우주기</span><span class="rv-info-value" id="rv-live-te">—</span></div>' +
+                    '<div class="rv-info-row"><span class="rv-info-label">횡요 강도</span><span class="rv-info-value" id="rv-live-intensity">—</span></div>' +
+                '</div>' +
+                '<div class="rv-drawer-trace"></div>' +
+                '<p class="rv-credit" id="rv-credit" hidden></p>' +
             '</div>';
-        canvasWrap.appendChild(labels);
+        var body = el.querySelector('.rv-drawer-body');
+        body.querySelector('.rv-drawer-trace').appendChild(buildTraceRibbon());
+        body.insertBefore(buildInfoPanel(ship), body.querySelector('#rv-credit'));
+        el.querySelector('#rv-drawer-close').addEventListener('click', function () { _setDrawer(false); });
+        return el;
+    }
+
+    function _setDrawer(open) {
+        _drawerOpen = !!open;
+        var el = document.getElementById('rv-drawer');
+        if (!el) return;
+        el.classList.toggle('rv-drawer-open', _drawerOpen);
+        el.inert = !_drawerOpen;
+        var btn = document.getElementById('rv-tb-detail');
+        if (btn) { btn.classList.toggle('active', _drawerOpen); btn.setAttribute('aria-expanded', String(_drawerOpen)); }
+        traceCollapsed = !_drawerOpen;
+        if (_drawerOpen) {
+            var cr = document.getElementById('rv-credit');
+            if (cr) {
+                cr.hidden = !_modelCredit;
+                if (_modelCredit) cr.textContent = '3D 모델: ' + _modelCredit.title + ' — ' + _modelCredit.author + ' (' + _modelCredit.license + ')';
+            }
+            _traceResize();
+            if (traceLastNow) _traceDraw(traceLastNow);
+            updateAnalysis();
+        }
     }
 
     function animateCameraToPreset(targetPos) {
         if (!camera || cameraAnimating) return;
         var elapsed = (performance.now() - clockStart) / 1000;
-        // 프리셋 좌표는 선체-로컬(+x=선수, +z=우현)이다. 현재 선수방위(heading)로 회전시켜
-        // 월드 좌표로 옮겨야 배가 돌아가 있어도 '선미' 버튼이 진짜 선미 뒤를 잡는다.
-        var _h = (baseHeading + (turnScenarioActive ? turnHeading : 0)) * Math.PI / 180;
-        var _cos = Math.cos(_h), _sin = Math.sin(_h);
-        var _wx = _cos * targetPos.x + _sin * targetPos.z;
-        var _wz = -_sin * targetPos.x + _cos * targetPos.z;
+        // 프리셋은 선체 기준 — 배가 돌아가 있어도 '선미 3/4'가 진짜 선미 쪽을 잡는다
+        var o = _presetOffset(targetPos);
         camPresetAnim = {
             fromPos: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
-            toPos: { x: shipWorldPos.x + _wx, y: targetPos.y, z: shipWorldPos.z + _wz },
+            toPos: { x: shipWorldPos.x + o.x, y: o.y, z: shipWorldPos.z + o.z },
             fromTarget: controls ? { x: controls.target.x, y: controls.target.y, z: controls.target.z } : { x: 0, y: 2, z: 0 },
             toTarget: { x: shipWorldPos.x, y: 2, z: shipWorldPos.z },
             start: elapsed,
@@ -1779,14 +1661,14 @@ var RollViewer = (function () {
         };
     }
 
-    // AI 어시스턴트용 — 프리셋 id('beam'|'bow'|'stern'|'top')로 카메라 시점 전환.
-    // 별칭(선수/선미/측면/탑/정면 등)도 받아 매핑한다.
+    // 시점 분절과 AI 어시스턴트(llm_tools: bow|stern|beam|top)가 같이 쓴다. 'stern'·선미 → 선미 3/4.
     function setCameraView(view) {
         if (!view) return false;
         var key = String(view).trim().toLowerCase();
         var ALIAS = {
             '선수': 'bow', '선두': 'bow', '뱃머리': 'bow', '정면': 'bow', 'front': 'bow', 'bow': 'bow',
-            '선미': 'stern', '후미': 'stern', '뒤': 'stern', 'back': 'stern', 'rear': 'stern', 'aft': 'stern', 'stern': 'stern',
+            '선미': 'quarter', '선미 3/4': 'quarter', '후미': 'quarter', '뒤': 'quarter', 'back': 'quarter',
+            'rear': 'quarter', 'aft': 'quarter', 'stern': 'quarter', 'quarter': 'quarter',
             '측면': 'beam', '옆': 'beam', 'side': 'beam', 'beam': 'beam',
             '탑': 'top', '탑뷰': 'top', '위': 'top', '상단': 'top', 'top': 'top'
         };
@@ -1794,6 +1676,10 @@ var RollViewer = (function () {
         var preset = CAM_PRESETS.filter(function (p) { return p.id === id; })[0];
         if (!preset) return false;
         animateCameraToPreset(preset.pos);
+        document.querySelectorAll('.rv-cams [data-cam]').forEach(function (b) {
+            var on = b.getAttribute('data-cam') === id;
+            b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on));
+        });
         return true;
     }
 
@@ -1832,19 +1718,9 @@ var RollViewer = (function () {
         }
     }
 
-    function updateCanvasHUD(absRoll, absPitch, speed) {
-        // Bottom-left HUD removed \u2014 ROLL/PITCH live in the prediction modal (separate update path
-        // via updateGauge / updatePitchGauge), and ship speed is shown in the side panel SHIP INFO.
-        // Keeping this function as a no-op so the animation loop call site is unaffected.
-    }
-
     function setTurnScenario(active, direction) {
         // direction: 1 = locked starboard, -1 = locked port, 0/undefined = alternate each cycle
         turnScenarioActive = !!active;
-        // 선회 중에만 나타나는 진행(재생) 바가 짧아진 패널 안에서 컨트롤과 겹치지 않도록,
-        // 선회 동안에는 덱을 살짝 키워 재생 바에 깨끗한 자리를 준다.
-        var _deckPanel = document.getElementById('rv-canvas-hud-scenario');
-        if (_deckPanel) _deckPanel.classList.toggle('rv-deck-turning', turnScenarioActive);
         if (turnScenarioActive) {
             // Skip the 8-second 'straight' lead-in — when a user explicitly asks for
             // a turn, they expect to see the ship turning immediately.
@@ -1854,29 +1730,16 @@ var RollViewer = (function () {
             shipWorldPos = { x: 0, z: 0 };
             camFollow = { x: 0, z: 0 };
             turnDirection = (direction === 1 || direction === -1) ? direction : 0;
-            if (turnBtnEl) {
-                turnBtnEl.innerHTML = '<i class="fa-solid fa-stop"></i> 시나리오 정지';
-                turnBtnEl.classList.add('active');
-            }
-            var actTurnOn = document.getElementById('rv-act-turn');
-            if (actTurnOn) { actTurnOn.textContent = '선회 정지'; actTurnOn.classList.add('active'); }
         } else {
             if (controls) {
                 controls.target.set(shipWorldPos.x, 2, shipWorldPos.z);
                 controls.enabled = true;
             }
-            if (turnBtnEl) {
-                turnBtnEl.innerHTML = '<i class="fa-solid fa-ship"></i> 선회 시나리오';
-                turnBtnEl.classList.remove('active');
-            }
-            var actTurnOff = document.getElementById('rv-act-turn');
-            if (actTurnOff) { actTurnOff.textContent = '선회 시작'; actTurnOff.classList.remove('active'); }
             turnHeading = 0;
             camFollowHeading = 0;
             _camHeadingSynced = false;   // 침로가 baseHeading로 복귀 → 카메라 재동기화(점프 방지)
         }
-        // Refresh top-right scenario panel — it shows turn details when active
-        _refreshWeatherDisplay();
+        _conditionsChanged();
     }
 
     // Returns { headingDelta, rollMultiplier, rudderAngle, phaseName }
@@ -2181,9 +2044,12 @@ var RollViewer = (function () {
     // Visual swell floor — a dead-calm sea (waveHeight ≈ 0) renders as a flat mirror
     // that just blows out the sky. The reference always carries gentle swell, so for
     // the *visual* wave field we floor the height; physics/labels still use real data.
+    // 기상 자료(Open-Meteo)의 파향은 파가 '오는 쪽', 장면의 Gerstner 파는 waveDirection 쪽으로 '나아간다' — 180° 돌려 넣는다.
     function _visualWeather() {
-        if ((weather.waveHeight || 0) >= 0.8) return weather;
-        return Object.assign({}, weather, { waveHeight: 0.8 });
+        return Object.assign({}, weather, {
+            waveDirection: ((weather.waveDirection || 0) + 180) % 360,
+            waveHeight: Math.max(weather.waveHeight || 0, 0.8)
+        });
     }
 
     // ── buildWater() — Three.js Water shader with reflection/refraction ──
@@ -2487,7 +2353,7 @@ var RollViewer = (function () {
         shipGroupPred.rotation.order = 'YXZ';   // clone이 상속하지만 명시 (yaw 최외곽 고정)
         scene.add(shipGroupPred);
         _predGhostReady = false;
-        setShipViewMode(!splitView);
+        setCompareMode(_compare);
     }
 
     // ── buildShip(type) — 코드 모형을 바로 띄우고, 출처가 있는 GLB 가 있으면 받아서 바꾼다 ──
@@ -2707,7 +2573,6 @@ var RollViewer = (function () {
                 }
             }
 
-            // Speed is now updated via updateCanvasHUD
 
             // Advance simulated wave time (separate from elapsed so timeScale only affects waves, not clouds/water)
             simWaveTime += dt * _timeScale;
@@ -2966,18 +2831,8 @@ var RollViewer = (function () {
             }
             var absRoll = Math.abs(smoothRoll);
             var absPitch = Math.abs(smoothPitch);
-            updateMetronomes(smoothRoll, smoothPredRoll);
-            // 물리 모델·예측은 중립(심각도색 없음) — 강조는 오차 한 줄에 몰아준다.
-            var _reEl = document.getElementById('rv-real-roll');
-            if (_reEl) _reEl.textContent = absRoll.toFixed(1) + '°';
-            var _prEl = document.getElementById('rv-pred-roll');
-            if (_prEl) _prEl.textContent = Math.abs(smoothPredRoll).toFixed(1) + '°';
-            _traceSample(dt, elapsed, smoothRoll, smoothPredRoll);        // 트레이스 리본 (부호 있는 값)
-            if (window.RollPrediction) {
-                // 가운데 지표는 RMSE만 — Δ Pitch·막대는 제거(값 중심으로 간결).
-                _setErrBar('rv-rmse', 'rv-rmse-bar', RollPrediction.computeRMSE(rollHistory, predRollHistory), 6, 2, 4);
-            }
-            updateCanvasHUD(absRoll, absPitch, smoothSpeed);
+            _traceSample(dt, elapsed, smoothRoll, smoothPredRoll);   // 상세 서랍 트레이스 (부호 있는 값)
+            _riskSample(dt, elapsed, smoothRoll, smoothPredRoll);    // 판정 카드 · 비교 라벨
 
             // Encounter period drifts with heading/speed — 2Hz is plenty for the panel
             _analysisAccum += dt;
@@ -3014,7 +2869,7 @@ var RollViewer = (function () {
                 );
             }
 
-            if (splitView) {
+            if (_compare && splitView) {
                 renderSplit();
             } else if (composer) {
                 composer.render();
@@ -3051,7 +2906,8 @@ var RollViewer = (function () {
     // 지금 조건의 조우주기 — 물리 증폭·상세 공진 분석·판정이 모두 이 한 값을 쓴다.
     function _currentEncounterT() {
         var waveT = (weather && weather.wavePeriod) || 0;
-        var relAngle = ((weather && weather.waveDirection) || 0) - (baseHeading + (turnScenarioActive ? turnHeading : 0));
+        // 파가 나아가는 쪽(오는 쪽 + 180°)과 선수의 각 — 0° = 뒤따르는 파, 180° = 마주 오는 파
+        var relAngle = ((weather && weather.waveDirection) || 0) + 180 - (baseHeading + (turnScenarioActive ? turnHeading : 0));
         return RollPhysics.encounterPeriod(waveT, shipSpeed, relAngle);
     }
 
@@ -3081,6 +2937,8 @@ var RollViewer = (function () {
     // on Te vs the natural period, not the raw wave period.
     var _analysisAccum = 0;
 
+    var RESO_SCALE = 5.5;   // 공진 여유 막대 가로 끝(초) — 위험 1s·주의 2.5s 구간이 막대 앞쪽에 보이게
+
     function updateAnalysis() {
         var teEl = document.getElementById('rv-an-te');
         if (!teEl) return;
@@ -3088,6 +2946,24 @@ var RollViewer = (function () {
         var te = _currentEncounterT();
         var risk = _resonanceRisk(naturalRollPeriod, isFinite(te) ? te : 0);
         var margin = (isFinite(te) && te > 0) ? Math.abs(naturalRollPeriod - te) : null;
+
+        var reso = document.getElementById('rv-reso');
+        if (reso) {
+            reso.dataset.level = risk.level;
+            _txt('rv-reso-val', margin === null ? (te === Infinity ? '여유 큼' : '—') : margin.toFixed(1) + ' s');
+            var mk = document.getElementById('rv-reso-mark');
+            if (mk) mk.style.left = (margin === null ? 100 : Math.min(margin, RESO_SCALE) / RESO_SCALE * 100) + '%';
+        }
+        if (_drawerOpen) {
+            _txt('rv-live-roll', Math.abs(smoothRoll).toFixed(1) + '°');
+            _txt('rv-live-pitch', Math.abs(smoothPitch).toFixed(1) + '°');
+            _txt('rv-live-tn', naturalRollPeriod.toFixed(1) + ' s');
+            _txt('rv-live-te', !te ? '—' : (isFinite(te) ? te.toFixed(1) + ' s' : '∞'));
+            // 파를 받는 각도에 따른 횡요 강도 — 물리의 beamFactor 와 같은 식(옆파일수록 강하다)
+            var hNow = baseHeading + (turnScenarioActive ? turnHeading : 0);
+            var bf = 0.2 + 0.8 * Math.abs(Math.sin(_offBow(hNow) * Math.PI / 180));
+            _txt('rv-live-intensity', (bf >= 0.82 ? '강함' : bf >= 0.5 ? '보통' : '약함') + ' · ' + _encLabel(hNow));
+        }
 
         teEl.textContent = !te ? '-' : (isFinite(te) ? te.toFixed(1) + ' s' : '∞');
 
@@ -3125,8 +3001,8 @@ var RollViewer = (function () {
 
         // Use the capped shipSpeed instead of raw SOG (AIS can have errors like 102kt)
         var sogVal = sogSignalLost
-            ? shipSpeed.toFixed(1) + ' kt (신호없음, 기본값)'
-            : shipSpeed.toFixed(1) + ' kt';
+            ? shipSpeed.toFixed(1) + ' kn (신호없음, 기본값)'
+            : shipSpeed.toFixed(1) + ' kn';
 
         // Voyage info — fall back to '-' for missing AIS fields
         var destination = (ship.destination && ship.destination !== 'UNKNOWN') ? ship.destination : '-';
@@ -3198,116 +3074,6 @@ var RollViewer = (function () {
         return panel;
     }
 
-    // ── 클리노미터(경사계) 계기 ──
-    // 하나의 부채꼴 눈금 위에 물리 모델(인광 청록 바늘)과 예측(황동 바늘)을 겹쳐 표시한다.
-    // 두 바늘 사이의 빨간 부채꼴이 곧 예측 오차다. ±40° 범위, 위험 임계 15°.
-    var _CLINO = { cx: 160, cy: 158, R: 140, Lr: 134, Lp: 120, range: 40, caution: 10, danger: 15 };
-
-    function _cpt(deg, r) {
-        var a = deg * Math.PI / 180;
-        return [(_CLINO.cx + r * Math.sin(a)), (_CLINO.cy - r * Math.cos(a))];
-    }
-
-
-    // 물리 모델·예측 바늘을 동일 눈금 위에서 회전시키고, 두 바늘 사이를 오차 부채꼴로 채운다.
-    function updateMetronomes(realDeg, predDeg) {
-        var C = _CLINO;
-        var clamp = function (dv) { return Math.max(-C.range, Math.min(C.range, dv)); };
-        var rc = clamp(realDeg), pc = clamp(predDeg);
-        var realEl = document.getElementById('rv-clino-real');
-        var predEl = document.getElementById('rv-clino-pred');
-        var wedgeEl = document.getElementById('rv-clino-wedge');
-        if (realEl) realEl.setAttribute('transform', 'rotate(' + rc.toFixed(2) + ' ' + C.cx + ' ' + C.cy + ')');
-        if (predEl) predEl.setAttribute('transform', 'rotate(' + pc.toFixed(2) + ' ' + C.cx + ' ' + C.cy + ')');
-        if (wedgeEl) {
-            var r = _cpt(rc, C.Lp), p = _cpt(pc, C.Lp);
-            wedgeEl.setAttribute('points', C.cx + ',' + C.cy + ' ' + r[0].toFixed(2) + ',' + r[1].toFixed(2) +
-                ' ' + p[0].toFixed(2) + ',' + p[1].toFixed(2));
-            var err = Math.min(Math.abs(realDeg - predDeg) / 8, 1);   // 8° 이상이면 최대 강도
-            wedgeEl.setAttribute('opacity', (0.12 + 0.5 * err).toFixed(3));
-        }
-        // 오차 수치 = |물리 모델 − 예측| — HUD의 주값(오차 행). 유일하게 심각도색으로 강조된다.
-        var gapEl = document.getElementById('rv-clino-gap');
-        if (gapEl) {
-            var gap = Math.abs(realDeg - predDeg);
-            gapEl.textContent = gap.toFixed(1) + '°';
-            var glvl = gap < 2 ? 'safe' : gap < 4 ? 'caution' : gap < 8 ? 'warning' : 'danger';
-            gapEl.className = 'rv-stage-errnum rv-roll-' + glvl;
-        }
-    }
-
-    // 오차 지표 1줄 갱신: 숫자 + 막대 길이(오차/스케일) + 색(녹/황/적)
-    function _setErrBar(valId, barId, value, maxScale, warnT, badT) {
-        var v = Math.abs(value);
-        var lvl = v < warnT ? 'rv-ok' : v < badT ? 'rv-warn' : 'rv-bad';
-        var valEl = document.getElementById(valId);
-        var barEl = document.getElementById(barId);
-        if (valEl) { valEl.textContent = v.toFixed(1) + '°'; valEl.className = 'rv-pred-hud-val ' + lvl; }
-        if (barEl) { barEl.style.width = (Math.min(v / maxScale, 1) * 100).toFixed(0) + '%'; barEl.className = 'rv-pred-hud-bar-fill ' + lvl; }
-    }
-
-
-    // ── updateGauge(absRoll, signedRoll) ──
-    function updateGauge(absRoll, signedRoll) {
-        var gauge = document.getElementById('rv-gauge');
-        var fill = document.getElementById('rv-gauge-fill');
-        var valueEl = document.getElementById('rv-gauge-value');
-        var horizon = document.getElementById('rv-roll-horizon');
-
-        if (!gauge || !fill || !valueEl) return;
-
-        var pct = Math.min(absRoll / 30 * 100, 100);
-        fill.style.width = pct + '%';
-        valueEl.textContent = absRoll.toFixed(1) + '°';
-
-        // Rotate tilt indicator horizon line
-        if (horizon) {
-            horizon.style.transform = 'rotate(' + (signedRoll || 0) + 'deg)';
-        }
-
-        var level;
-        if (absRoll < 5) level = 'safe';
-        else if (absRoll < 10) level = 'caution';
-        else if (absRoll < 15) level = 'warning';
-        else level = 'danger';
-
-        gauge.className = 'roll-gauge roll-gauge-' + level;
-
-        // Color the tilt ring border too
-        var tilt = document.getElementById('rv-roll-tilt');
-        if (tilt) tilt.setAttribute('data-level', level);
-    }
-
-    // ── updatePitchGauge(absPitch, signedPitch) ──
-    function updatePitchGauge(absPitch, signedPitch) {
-        var gauge = document.getElementById('rv-pitch-gauge');
-        var fill = document.getElementById('rv-pitch-fill');
-        var valueEl = document.getElementById('rv-pitch-value');
-        var horizon = document.getElementById('rv-pitch-horizon');
-
-        if (!gauge || !fill || !valueEl) return;
-
-        var pct = Math.min(absPitch / 15 * 100, 100);
-        fill.style.width = pct + '%';
-        valueEl.textContent = absPitch.toFixed(1) + '°';
-
-        // Rotate tilt indicator horizon line
-        if (horizon) {
-            horizon.style.transform = 'rotate(' + (signedPitch || 0) + 'deg)';
-        }
-
-        var level;
-        if (absPitch < 2) level = 'safe';
-        else if (absPitch < 4) level = 'caution';
-        else if (absPitch < 6) level = 'warning';
-        else level = 'danger';
-
-        gauge.className = 'roll-gauge roll-gauge-' + level;
-
-        var tilt = document.getElementById('rv-pitch-tilt');
-        if (tilt) tilt.setAttribute('data-level', level);
-    }
-
     // ── RMSE 계산용 히스토리 버퍼 초기화 (60프레임 창) ──
     function _initHistories() {
         rollHistory = [];
@@ -3326,7 +3092,7 @@ var RollViewer = (function () {
     // 형태로 구분해 보여준다. 선 인코딩은 HUD·3D와 동일(물리 모델=primary 실선, 예측=하늘 점선).
     function buildTraceRibbon() {
         var el = document.createElement('div');
-        el.className = 'rv-trace' + (traceCollapsed ? ' rv-trace--collapsed' : '');
+        el.className = 'rv-trace';
         el.id = 'rv-trace';
         el.innerHTML =
             '<div class="rv-trace-head">' +
@@ -3336,18 +3102,12 @@ var RollViewer = (function () {
                     '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-pred"></i>AI 예측 · 준비 중</span>' +
                     (RollPrediction.isMock ? '' : '<span class="rv-trace-key"><i class="rv-trace-swatch rv-trace-swatch-band"></i>오차</span>') +
                 '</span>' +
-                '<button class="rv-trace-toggle" id="rv-trace-toggle" title="트레이스 접기/펼치기" aria-expanded="' + String(!traceCollapsed) + '"><i class="fa-solid fa-chevron-down"></i></button>' +
             '</div>' +
             '<div class="rv-trace-body"><canvas></canvas></div>';
         traceCanvas = el.querySelector('canvas');
         traceCtx = traceCanvas.getContext('2d');
         traceBuf = [];
         traceAccum = 0;
-        var toggle = el.querySelector('#rv-trace-toggle');
-        toggle.addEventListener('click', function () {
-            _setTraceCollapsed(!traceCollapsed);
-            _traceWasCollapsed = traceCollapsed;   // 수동 조작은 '사용자 선호'로 기억
-        });
         // 캔버스 백버퍼를 CSS 크기 × DPR로 동기화 — 접었다 펴도, 심 패널 리플로우에도 추종
         if (window.ResizeObserver) {
             traceRO = new ResizeObserver(_traceResize);
@@ -3370,18 +3130,6 @@ var RollViewer = (function () {
             if (!traceCollapsed && traceLastNow) _traceDraw(traceLastNow);
         });
         return el;
-    }
-
-    // 리본 접힘 상태 일원화 — 클래스·aria·챗 FAB 오프셋을 함께 동기화
-    function _setTraceCollapsed(v) {
-        traceCollapsed = !!v;
-        if (traceCollapsed) { traceHoverX = null; if (traceTip) traceTip.style.display = 'none'; }
-        var el = document.getElementById('rv-trace');
-        if (el) el.classList.toggle('rv-trace--collapsed', traceCollapsed);
-        var tg = document.getElementById('rv-trace-toggle');
-        if (tg) tg.setAttribute('aria-expanded', String(!traceCollapsed));
-        var cb = document.getElementById('chat-bubble');
-        if (cb) cb.classList.toggle('rv-chat-trace-collapsed', traceCollapsed);
     }
 
     function _traceResize() {
@@ -3649,6 +3397,19 @@ var RollViewer = (function () {
         camera.updateProjectionMatrix();
     }
 
+    // 한 척(기본) ↔ 모델 비교. 비교 안에서 겹쳐보기·나눠보기(setShipViewMode).
+    function setCompareMode(on) {
+        _compare = !!on;
+        if (shipGroupPred) shipGroupPred.visible = _compare;
+        [['rv-mode-single', !_compare], ['rv-mode-compare', _compare]].forEach(function (b) {
+            var el = document.getElementById(b[0]);
+            if (el) { el.classList.toggle('active', b[1]); el.setAttribute('aria-pressed', String(b[1])); }
+        });
+        var opts = document.getElementById('rv-compare-opts');
+        if (opts) opts.hidden = !_compare;
+        setShipViewMode(!splitView);
+    }
+
 
 
 
@@ -3696,24 +3457,24 @@ var RollViewer = (function () {
         splitView = !overlay;
         if (shipGroupPred && !_predGhostReady) _prepGhostMaterials();
         _setGhost();
-        var btnO = document.getElementById('rv-view-overlay');
-        var btnS = document.getElementById('rv-view-split');
-        if (btnO) btnO.classList.toggle('active', overlay);
-        if (btnS) btnS.classList.toggle('active', !overlay);
-        var stage = document.querySelector('.rv-layout-b .roll-viewer-canvas-wrap');
+        [['rv-view-overlay', overlay], ['rv-view-split', !overlay]].forEach(function (b) {
+            var el = document.getElementById(b[0]);
+            if (el) { el.classList.toggle('active', b[1]); el.setAttribute('aria-pressed', String(b[1])); }
+        });
+        var stage = document.getElementById('rv-stage');
         if (stage) {
-            stage.classList.toggle('rv-stage--overlay', overlay);
-            stage.classList.toggle('rv-stage--split', !overlay);
+            stage.classList.toggle('rv-stage--compare', _compare);
+            stage.classList.toggle('rv-stage--split', _compare && splitView);
         }
+        if (_resizeHandler) _resizeHandler();   // 나눠보기를 끝내면 가운데 맞춤(view offset)을 되살린다
     }
 
     // ── dispose() ──
     function dispose() {
-        // AI 챗 FAB 위치 원복
-        var _cb = document.getElementById('chat-bubble');
-        if (_cb) _cb.classList.remove('rv-chat-shift', 'rv-chat-deck-hide', 'rv-chat-trace-collapsed');
-        var _cp = document.getElementById('chat-panel');
-        if (_cp) _cp.classList.remove('rv-chat-deck-hide');
+        if (_onKeyDown) { document.removeEventListener('keydown', _onKeyDown); _onKeyDown = null; }
+        _riskWin = null;
+        _drawerOpen = false;
+        traceCollapsed = true;
 
         // Stop animation loop
         if (animFrameId !== null) {
@@ -3822,8 +3583,6 @@ var RollViewer = (function () {
         turnPhase = 'straight';
         turnElapsed = 0;
         turnHeading = 0;
-        turnHudEl = null;
-        turnBtnEl = null;
         shipWorldPos = { x: 0, z: 0 };
         smoothSpeed = 12;
         smoothRoll = 0;
@@ -3862,51 +3621,7 @@ var RollViewer = (function () {
         }
     }
 
-    // ── LLM scenario override API ──
-    var _OVERRIDE_KEY_TO_ID = {
-        windSpeed: 'rv-weather-wind',
-        waveHeight: 'rv-weather-wave',
-        wavePeriod: 'rv-weather-period',
-        waveDirection: 'rv-weather-direction'
-    };
-
-    function _refreshWeatherDisplay() {
-        // Side panel WEATHER section is INTENTIONALLY left untouched here.
-        // It must always show observed (base) values — built once on load() — so users
-        // can compare "real" vs "simulated" at a glance. The override badge/highlight
-        // logic that used to color those rows has been removed for that reason.
-
-        var ov = _scenarioOverride || {};
-        var hasTimeScale = ov.timeScale !== undefined && Math.abs(_timeScale - 1.0) > 0.01;
-
-        var weatherOverride = (ov.windSpeed !== undefined) || (ov.waveHeight !== undefined) ||
-            (ov.wavePeriod !== undefined) || (ov.waveDirection !== undefined);
-        var anyOverride = weatherOverride || (ov.shipSpeed !== undefined) || hasTimeScale;
-
-        // 시뮬레이션 패널은 상시 표시 (조작 버튼이 들어있음). 내부 섹션만 상태에 따라 토글.
-
-        // Override rows
-        var overridesEl = document.getElementById('rv-scenario-overrides');
-        if (overridesEl) {
-            var rows = [];
-            if (ov.windSpeed !== undefined) rows.push(['풍속', Math.round(ov.windSpeed) + ' kt']);
-            if (ov.waveHeight !== undefined) rows.push(['파고', ov.waveHeight.toFixed(1) + ' m']);
-            if (ov.wavePeriod !== undefined) rows.push(['파주기', Math.round(ov.wavePeriod) + ' s']);
-            if (ov.waveDirection !== undefined) rows.push(['파향', Math.round(ov.waveDirection) + '°']);
-            if (ov.shipSpeed !== undefined) rows.push(['속력', ov.shipSpeed.toFixed(1) + ' kt']);
-            if (hasTimeScale) rows.push(['시간배율', _timeScale.toFixed(1) + '×']);
-            overridesEl.innerHTML = rows.map(function (r) {
-                return '<div class="rv-scenario-override-row"><span class="rv-scenario-override-label">' + r[0] +
-                    '</span><span class="rv-scenario-override-val">' + r[1] + '</span></div>';
-            }).join('');
-            overridesEl.hidden = rows.length === 0;
-        }
-
-        // Show/hide turn progress panel based on turn scenario state
-        var turnSection = document.getElementById('rv-sim-progress');
-        if (turnSection) turnSection.hidden = !turnScenarioActive;
-    }
-
+    // ── 시나리오 덮어쓰기 — 조건 패널과 AI 어시스턴트(chat.js)가 같이 쓴다 ──
     function setScenarioOverride(params) {
         if (!_baseWeather || !weather) return false;
         params = params || {};
@@ -3924,8 +3639,8 @@ var RollViewer = (function () {
         if (params.shipSpeed !== undefined) {
             shipSpeed = Math.max(0, Math.min(35, params.shipSpeed));
         }
-        _refreshWeatherDisplay();
         if (window.Gerstner) { _waves = _buildWaves(); _applyWavesToWater(); }
+        _conditionsChanged();
         return true;
     }
 
@@ -3935,8 +3650,8 @@ var RollViewer = (function () {
         _timeScale = 1.0;
         if (_baseShipSpeed !== null) shipSpeed = _baseShipSpeed;
         Object.assign(weather, _baseWeather);
-        _refreshWeatherDisplay();
         if (window.Gerstner) { _waves = _buildWaves(); _applyWavesToWater(); }
+        _conditionsChanged();
         return true;
     }
 
@@ -3964,11 +3679,13 @@ var RollViewer = (function () {
         }
         var d = (typeof delaySec === 'number' && delaySec > 0) ? Math.min(delaySec, 60) : 0;
         _capsize = { startTime: null, direction: dir, sinkY: 0, delay: d, armed: false };
+        _syncConditionsUI();
         return true;
     }
 
     function clearCapsize() {
         _capsize = null;
+        _syncConditionsUI();
         return true;
     }
 
