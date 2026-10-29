@@ -769,10 +769,10 @@ async function fetchData() {
         var seenAlertIds = new Set();
 
         function alertIcon(type) {
-            if (type === 'speeding') return { icon: 'fa-gauge-high', color: '#9fbdf7', label: 'SPEEDING' };
-            if (type === 'signal_lost') return { icon: 'fa-satellite-dish', color: '#5b8ef5', label: 'SIGNAL LOST' };
-            if (type === 'dest_change') return { icon: 'fa-right-left', color: '#2f6fed', label: 'DEST CHANGE' };
-            return { icon: 'fa-triangle-exclamation', color: '#bfdbfe', label: 'ALERT' };
+            if (type === 'speeding') return { icon: 'fa-gauge-high', color: '#9fbdf7', label: '과속' };
+            if (type === 'signal_lost') return { icon: 'fa-satellite-dish', color: '#5b8ef5', label: '신호 끊김' };
+            if (type === 'dest_change') return { icon: 'fa-right-left', color: '#2f6fed', label: '목적지 변경' };
+            return { icon: 'fa-triangle-exclamation', color: '#bfdbfe', label: '알림' };
         }
 
         function _rebuildFeedTicker(container) {

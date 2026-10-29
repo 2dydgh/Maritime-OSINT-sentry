@@ -94,11 +94,9 @@ function _sevLabel(severity) {
 function _mlHex(level) {
     return { 0: '#6ee7b7', 1: '#d9a441', 2: '#ec7a2c', 3: SEV.danger }[level] || '#d9a441';
 }
-// Render one contact card. Severity is carried by the left edge bar, so the
-// per-card text label is redundant for low tiers \u2014 show it only for the loud
-// step (danger), in its colour, so it still shouts. Avoids clashing with area.
+// 충돌 카드 한 장. 위험도는 모든 행에 알약으로 (왼쪽 색 막대 대신 — spec §7).
 function _collisionCard(r, sevHex, sevLabel, loud, area) {
-    var sevTag = loud ? '<span class="cr-sev" style="color:' + sevHex + '">' + sevLabel + '</span>' : '';
+    var sevTag = '<span class="cr-sev" style="--sev:' + sevHex + '">' + sevLabel + '</span>';
     return '\
         <div class="cr-row1">\
             <span class="cr-ship-a" title="' + r.ship_a.name + '">' + r.ship_a.name + '</span>\
@@ -176,7 +174,7 @@ function renderCollisionList() {
         // filter chips below). The total tints to the worst active severity.
         var worstSev = dangerN > 0 ? SEV.danger : warnN > 0 ? '#ec7a2c' : cautionN > 0 ? '#d9a441' : 'var(--text-dim)';
         summaryStats.innerHTML = '<span class="drawer-total" style="--total-sev:' + worstSev + '" title="전체 ' + risks.length + '">' +
-            '<b>' + risks.length + '</b><i>RISKS</i></span>';
+            '<b>' + risks.length + '</b><i>건</i></span>';
     }
     // 하단 "위험"은 sparkline.js 의 collision:updated 구독이 같은 RiskDisplay 판단으로 갱신한다.
 

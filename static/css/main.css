@@ -277,29 +277,20 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 11px 14px;
-    font-family: var(--font-display);
-    font-size: 0.9rem;       /* unified header size across all panels */
-    font-weight: 700;
-    color: var(--text-sub);
-    letter-spacing: 0.5px;   /* unified header tracking across all panels */
-    border-bottom: 1px solid var(--panel-border);
-    background: var(--bg-color);
+    padding: 14px 16px 10px;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 650;
+    color: #fff;
+    letter-spacing: -0.01em;
+    border-bottom: 0;
+    background: transparent;
     flex-shrink: 0;
     position: relative;
 }
 
 .right-panel-header::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 1px;
-    background: linear-gradient(90deg,
-        rgba(47, 111, 237, 0.6) 0%,
-        rgba(91, 142, 245, 0.3) 40%,
-        transparent 100%
-    );
-    pointer-events: none;
+    display: none;
 }
 
 /* Small primary marker leads every panel title — a quiet, consistent
@@ -309,14 +300,7 @@
     align-items: center;
 }
 .right-panel-header > span:first-child::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    margin-right: 9px;
-    border-radius: 1px;
-    background: var(--primary);
-    box-shadow: 0 0 6px var(--primary-glow);
-    flex-shrink: 0;
+    display: none;
 }
 
 /* Title-row total — single source of the headline count, mono, tints to the
@@ -337,26 +321,30 @@
 }
 .drawer-total i {
     font-style: normal;
-    font-size: 0.56rem;
-    letter-spacing: 0.14em;
-    color: var(--text-dim);
-    text-transform: uppercase;
+    font-size: 12px;
+    letter-spacing: 0;
+    color: rgba(235, 240, 250, 0.55);
 }
 
 .right-panel-close {
     margin-left: auto;
     background: none;
     border: none;
-    color: var(--text-dim);
+    color: rgba(235, 240, 250, 0.62);
     cursor: pointer;
     font-size: 0.9rem;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 0;
+    border-radius: var(--radius-full);
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    transition: background var(--dur-micro);
 }
 
 .right-panel-close:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
 }
 
 .right-panel-back {
@@ -633,12 +621,12 @@
     bottom: 64px;
     left: 0;
     width: 440px;
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 10px;
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-bar);
     padding: 12px 16px;
     z-index: 50;
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     max-height: 240px;
     overflow-y: auto;
     scrollbar-gutter: stable;
@@ -956,23 +944,23 @@
 }
 
 .ws-led.connected {
-    background: var(--accent-green);
+    background: #3ecf8e;
 }
 
 .ws-led.disconnected {
-    background: var(--accent-red);
+    background: #7d8796;
 }
 
 .ws-led.connecting {
-    background: var(--accent-amber);
+    background: var(--sev-caution);
 }
 
 .ws-led.connected.latency-warn {
-    background: var(--accent-amber);
+    background: var(--sev-caution);
 }
 
 .ws-led.connected.latency-bad {
-    background: var(--accent-red);
+    background: var(--sev-caution);
 }
 
 #headerLatency.latency-warn {
@@ -2721,25 +2709,26 @@ body {
 }
 
 .feed-card {
-    background: transparent;
-    border-left: 3px solid var(--text-muted);
-    padding: 5px 11px 5px 11px;
+    background: rgba(255, 255, 255, 0.04);
+    border-left: 0;
+    padding: 9px 12px;
     margin-bottom: 1px;
-    border-radius: 0;
+    border-radius: var(--radius-row);
     transition: background var(--dur-micro), transform var(--dur-press);
     cursor: pointer;
     position: relative;
+    margin: 0 10px 6px;
 }
 
 /* New feed card highlight flash */
 .feed-card.feed-new {
-    animation: feedCardEnter 0.5s ease both;
+    animation: feedCardEnter var(--dur-enter) var(--ease-spring) both;
 }
 
 @keyframes feedCardEnter {
     0% {
         opacity: 0;
-        transform: translateX(-8px);
+        transform: translateY(var(--rise));
     }
 
     100% {
@@ -2749,7 +2738,7 @@ body {
 }
 
 .feed-card:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(255, 255, 255, 0.08);
     /* keep the type's edge colour on hover — only tint the background */
 }
 
@@ -2764,22 +2753,21 @@ body {
 .feed-meta {
     display: flex;
     justify-content: space-between;
-    font-family: var(--font-data);
-    font-size: 0.625rem;
+    font-family: var(--font-ui);
+    font-size: 11px;
     color: var(--text-sub);
     margin-bottom: 2px;
 }
 
 .feed-card .feed-alert-type {
-    font-size: 0.625rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0;
     color: var(--text-sub);   /* label stays calm; the icon + left bar carry the colour */
 }
 
 .feed-card .feed-time {
-    font-size: 0.625rem;
+    font-size: 11px;
     color: var(--text-sub);
     opacity: 0.7;
 }
@@ -2788,7 +2776,7 @@ body {
    class-title font rule — both are !important, so specificity decides. */
 .feed-card .feed-title {
     font-family: var(--font-body) !important;
-    font-size: 0.78rem;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.25;
     margin: 2px 0 1px;
@@ -2891,6 +2879,49 @@ body.intro-reveal #mapNavControls { transition-delay: calc(var(--stagger) * 2); 
 body.intro-reveal #bottomBar,
 body.intro-reveal .chat-bubble,
 body.intro-reveal .map-attrib { transition-delay: calc(var(--stagger) * 3); }
+
+/* 라이브 화면 글자 — 기존 글꼴 토큰을 이 영역 안에서만 Pretendard 로 바꾼다.
+   다른 화면(전용 화면·횡요각 캔버스)은 그대로 — 그 화면 개편 때 같은 규칙을 적용한다. */
+.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar,
+.bottom-detail-popup, .chat-panel, .chat-bubble, .map-toast {
+    --font-display: var(--font-ui);
+    --font-body: var(--font-ui);
+    --font-data: var(--font-ui);
+    --font-brand: var(--font-ui);
+    --font-tactical: var(--font-ui);   /* :root 에서 Rajdhani 로 풀린 별칭 — 버튼·*-title 전역 !important 규칙이 쓴다 */
+    font-variant-numeric: tabular-nums;
+}
+:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel) * {
+    text-transform: none !important;
+}
+/* 전역 버튼 규칙(Rajdhani 용 넓은 자간·700)을 라이브 화면에선 되돌린다 */
+:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel) :is(button, .btn, [class*="-btn"]) {
+    letter-spacing: 0;
+    font-weight: 600;
+}
+
+/* 지도 위 짧은 알림 (proximity.js) — 중립 유리, 성공 여부는 아이콘이 말한다 */
+.map-toast {
+    position: absolute;
+    top: 70px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 1060;
+    max-width: 360px;
+    padding: 8px 14px;
+    border-radius: var(--radius-bar);
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
+    color: #fff;
+    font: 500 12px/1.4 var(--font-ui);
+    text-align: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--dur-enter) var(--ease-spring);
+}
+.map-toast.show { opacity: 1; }
+.map-toast small { display: block; color: rgba(235, 240, 250, 0.7); font-weight: 400; }
 
 /* 검색은 라이브 지도용 — 전용 화면(항로·횡요각)에선 숨긴다 */
 body.dedicated-open #mapSearchWrap { display: none; }
@@ -3248,15 +3279,15 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .color-ac-military   { background-color: #e2e8f0; }
 .color-ac-helicopter { background-color: #67e8f9; }
 .color-ac-other      { background-color: #9ca3af; }
-.color-sigint-ais    { background-color: #eab308; }
-.color-sigint-rf     { background-color: #f97316; }
-.color-sigint-dark   { background-color: #ef4444; }
+.color-sigint-ais    { background-color: #93c5fd; }
+.color-sigint-rf     { background-color: #a5b4fc; }
+.color-sigint-dark   { background-color: #cbd5e1; }
 .color-news-maritime { background-color: #4d9bff; }
-.color-news-security { background-color: #ef4444; }
+.color-news-security { background-color: #c4b5fd; }
 .color-news-trade    { background-color: #10b981; }
 .color-base-naval    { background-color: #002878; }
 .color-base-port     { background-color: #10b981; }
-.color-base-choke    { background-color: #f97316; }
+.color-base-choke    { background-color: #67e8f9; }
 
 
 /* Nearby Vessels proximity list */
@@ -3410,32 +3441,37 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .collision-tabs {
     display: flex;
-    gap: 6px;
+    gap: 2px;
     margin-bottom: 10px;
+    padding: 3px;
+    margin: 0 12px 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
 }
 
 /* Underline tabs — no fill; the active tab carries a primary underline that
    sits on the row's bottom border. Lighter than filled pills, lets the busier
    filled elements below (chips, cards) hold the visual weight. */
 .collision-tab-btn {
-    flex: 0 0 auto;
+    flex: 1 1 0;
     background: none;
     border: none;
-    border-bottom: 2px solid transparent;
-    margin-bottom: -1px;
-    color: var(--text-dim);
-    padding: 9px 2px;
-    border-radius: 0;
+    border-bottom: 0;
+    margin-bottom: 0;
+    color: rgba(235, 240, 250, 0.6);
+    padding: 6px 0;
+    border-radius: 8px;
     cursor: pointer;
-    font-family: var(--font-display);
-    font-size: 0.82rem;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-    transition: color 0.18s ease, border-color 0.18s ease;
+    font-family: var(--font-ui);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    transition: background var(--dur-micro), color var(--dur-micro);
     white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 6px;
+    justify-content: center;
 }
 
 .collision-tab-btn i {
@@ -3444,12 +3480,13 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .collision-tab-btn:hover {
-    color: var(--text-sub);
+    color: #fff;
 }
 
 .collision-tab-btn.active {
-    color: var(--text-main);
-    border-bottom-color: var(--primary);
+    color: #fff;
+    border-bottom-color: transparent;
+    background: rgba(255, 255, 255, 0.12);
 }
 
 .collision-tab-btn.active i {
@@ -3505,27 +3542,30 @@ body.dedicated-open #mapSearchWrap { display: none; }
     border-radius: 2px;
 }
 
-/* ── Contact card — severity rides a left edge bar so the list scans by colour
-   down its left margin; the ship pair stacks over two lines. ── */
+/* ── 충돌 카드 — 둥근 카드, 위험도는 오른쪽 위 알약. 배 쌍은 두 줄로. ── */
 .collision-row {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: 9px 12px 9px 13px;
+    padding: 10px 12px;
     cursor: pointer;
-    font-family: var(--font-body);
-    border-left: 3px solid var(--row-sev, var(--text-dim));
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-    transition: background 0.15s ease;
+    font-family: var(--font-ui);
+    border-left: 0;
+    border-bottom: 0;
+    transition: background var(--dur-micro), transform var(--dur-press);
+    margin: 0 10px 6px;
+    border-radius: var(--radius-row);
+    background: rgba(255, 255, 255, 0.04);
 }
 
 .collision-row:hover {
-    background: color-mix(in srgb, var(--row-sev, #fff) 9%, transparent);
+    background: rgba(255, 255, 255, 0.08);
 }
 
 .collision-row.selected {
-    background: color-mix(in srgb, var(--row-sev, #fff) 15%, transparent);
+    background: var(--select-bg);
+    box-shadow: var(--select-ring);
 }
 
 .cr-row1, .cr-row2 {
@@ -3536,7 +3576,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .cr-ship-a {
-    font-size: 0.82rem;
+    font-size: 13px;
     font-weight: 600;
     color: var(--text-main);
     overflow: hidden;
@@ -3545,8 +3585,8 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .cr-ship-b {
-    font-size: 0.76rem;
-    color: var(--text-sub);
+    font-size: 12px;
+    color: rgba(235, 240, 250, 0.62);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3560,18 +3600,18 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .cr-sev {
     flex-shrink: 0;
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    color: var(--text-sub);
-    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    font: 650 11px var(--font-ui);
+    color: color-mix(in srgb, var(--sev, #7d8796) 35%, #fff);
+    background: color-mix(in srgb, var(--sev, #7d8796) 27%, transparent);
 }
 
 .cr-area {
     flex-shrink: 0;
-    font-size: 0.68rem;
-    color: var(--text-sub);
-    letter-spacing: 0.03em;
+    font-size: 11px;
+    color: rgba(235, 240, 250, 0.55);
+    letter-spacing: 0;
 }
 
 /* Table header no longer applies to the card layout */
@@ -3612,11 +3652,11 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .ml-risk-summary {
     display: flex;
     gap: 5px;
-    padding: 7px 10px;
+    padding: 0 12px 10px;
     margin: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 0;
     flex-shrink: 0;
-    background: rgba(0, 0, 0, 0.15);
+    background: transparent;
 }
 
 .risk-stat {
@@ -3626,9 +3666,9 @@ body.dedicated-open #mapSearchWrap { display: none; }
     align-items: center;
     justify-content: center;
     gap: 5px;
-    padding: 6px 5px;
-    border-radius: 5px;
-    background: rgba(255, 255, 255, 0.03);
+    padding: 6px 8px;
+    border-radius: var(--radius-full);
+    background: rgba(255, 255, 255, 0.05);
     border: 1px solid transparent;
     cursor: pointer;
     white-space: nowrap;
@@ -3655,19 +3695,19 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .risk-stat-count {
-    font-size: 0.85rem;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 650;
     color: var(--text-main);
-    font-family: var(--font-display);
+    font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     line-height: 1;
 }
 
 .risk-stat-label {
-    font-size: 0.62rem;
+    font-size: 11px;
     color: var(--text-sub);
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0;
 }
 
 .risk-stat.active .risk-stat-label {
@@ -4233,13 +4273,12 @@ body.dedicated-open #mapSearchWrap { display: none; }
     right: 12px;
     z-index: 200;
     /* right & top are dynamically set by JS based on parent chip position */
-    background: rgba(15, 20, 30, 0.92);
-    backdrop-filter: blur(4px);
-    border: 1px solid rgba(47, 111, 237, 0.15);
-    border-radius: 10px;
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-bar);
     padding: 10px 12px;
     min-width: 200px;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     visibility: hidden;
     opacity: 0;
     translate: 0 var(--rise);
@@ -4468,11 +4507,11 @@ body.dedicated-open #mapSearchWrap { display: none; }
     transform: translateX(20px) translateY(-50%);
     font-family: var(--font-body);
     width: 260px;
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 10px;
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
     overflow: hidden;
-    box-shadow: var(--shadow-panel);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     backdrop-filter: blur(12px);
     z-index: 310;
     opacity: 0;
@@ -6418,14 +6457,14 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     flex-direction: column;
     /* Navy panel glass — matches the rest of the app (was a neutral-grey
        --glass-* system that predated the Admiralty Navy redesign). */
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 12px;
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    background: var(--glass-panel-bg);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
     z-index: 1100;
     overflow: hidden;
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     visibility: hidden;
     opacity: 0;
     translate: 0 var(--rise);
@@ -6448,29 +6487,23 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     justify-content: space-between;
     padding: 14px 16px;
     flex-shrink: 0;
-    border-bottom: 1px solid var(--panel-border);
+    border-bottom: 0;
+    background: transparent;
 }
 
 .chat-panel-title {
     display: inline-flex;
     align-items: center;
-    font-family: var(--font-display);
-    font-size: 0.92rem;
-    font-weight: 700;
-    letter-spacing: 0.5px;
-    color: var(--text-sub);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: #fff;
 }
 
 /* Same primary marker the other panel headers use */
 .chat-panel-title::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    margin-right: 9px;
-    border-radius: 1px;
-    background: var(--primary);
-    box-shadow: 0 0 6px var(--primary-glow);
-    flex-shrink: 0;
+    display: none;
 }
 
 .chat-close-btn {
@@ -6581,10 +6614,10 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     background: var(--primary-muted);
     border: 1px solid var(--primary-glow);
     color: var(--text-main, #f4f4f5);
-    font-family: var(--font-body);
+    font-family: var(--font-ui);
     font-size: 0.7rem;
     padding: 6px 12px;
-    border-radius: 14px;
+    border-radius: var(--radius-full);
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
 }
@@ -6761,10 +6794,10 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     flex: 1;
     background: transparent;
     border: 1px solid var(--panel-border);
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 8px 12px;
-    font-family: var(--font-body);
-    font-size: 0.75rem;
+    font-family: var(--font-ui);
+    font-size: 13px;
     color: var(--text-main, #f4f4f5);
     outline: none;
     transition: border-color 0.2s;
@@ -6785,7 +6818,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     background: var(--primary, #2f6fed);
     color: #fff;
     border: 1px solid var(--primary);
-    border-radius: 8px;
+    border-radius: 10px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -7235,10 +7268,10 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
     z-index: 600;
     width: 320px;
     max-height: calc(100% - 120px);
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 12px;
-    box-shadow: 0 14px 38px rgba(0,0,0,0.5), 0 3px 10px rgba(0,0,0,0.38), 0 0 14px rgba(47, 111, 237,0.07);
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     font-family: var(--font-body);
     color: var(--text-main);
     display: flex;
