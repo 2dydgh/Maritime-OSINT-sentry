@@ -1,4 +1,4 @@
-@import url('theme.css?v=7');
+@import url('theme.css?v=8');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -22,8 +22,7 @@
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 
 #app-layout {
-    display: flex;
-    flex-direction: column;
+    position: relative;
     width: 100%;
     height: 100vh;
     overflow: hidden;
@@ -31,57 +30,47 @@
 }
 
 #mainContent {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 36px 1fr;
-    gap: 0;
-    padding: 0;
-    min-height: 0;
-    overflow: hidden;
+    position: absolute;
+    inset: 0;
     background: var(--bg-color);
 }
 
 #leftSidebar {
-    display: flex;
-    flex-direction: column;
-    width: 36px;
-    background: var(--bg-color);
-    /* frame hairline lives on .icon-rail (the visible opaque element); putting it
-       here gets covered by the rail's own background */
-    /* visible so hover tooltips can escape the rail; raised z so they overlay
-       the map/center column instead of being painted under it */
-    overflow: visible;
-    position: relative;
+    /* 뜬 레일 캡슐 — 상단 바(12+46) 아래 12px */
+    position: absolute;
+    top: 70px;
+    left: 12px;
+    width: 56px;
     z-index: 1000;
+    overflow: visible;
 }
 
 /* Icon Rail — vertical navigation. Each item switches a whole screen (not a
    panel toggle), and the glyphs aren't self-evident, so every item carries a
    persistent label beneath its icon. No hover-drawer — labels are always shown. */
 .icon-rail {
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: 36px;
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 5px;                    /* even vertical rhythm */
-    padding: 12px 3px 10px;
-    background: var(--bg-color);
-    /* single frame hairline — same value as header-bottom / footer-top */
-    border-right: 1px solid rgba(130, 165, 215, 0.18);
+    gap: 2px;
+    width: 56px;
+    padding: 6px;
+    border-radius: var(--radius-panel);
+    background: var(--glass-chrome-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     overflow: visible;
 }
 
 .rail-icon {
     width: 100%;
     min-height: 48px;
-    border-radius: 9px;
+    border-radius: 11px;
     border: none;
     background: transparent;
-    color: var(--text-sub);
+    color: rgba(235, 240, 250, 0.62);
     font-size: 1.15rem;
     cursor: pointer;
     display: flex;
@@ -90,7 +79,7 @@
     justify-content: center;
     gap: 4px;
     padding: 6px 0 5px;
-    transition: color 0.15s ease, background 0.15s ease;
+    transition: color var(--dur-micro), background var(--dur-micro), transform var(--dur-press);
     position: relative;
 }
 .rail-icon > i {
@@ -100,45 +89,37 @@
 
 .rail-icon:hover {
     color: var(--text-main, #f4f4f5);
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.07);
 }
 
 .rail-icon:active {
     background: rgba(255, 255, 255, 0.10);
+    transform: scale(var(--press-scale));
 }
 
 .rail-icon.active {
-    background: rgba(47, 111, 237, 0.07);
-    color: var(--text-main);   /* selected = full-brightness icon/label + the blue edge bar */
+    background: var(--select-bg);
+    color: #fff;
 }
 
 .rail-icon.active:hover {
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--text-main);
+    background: rgba(91, 140, 255, 0.24);
+    color: #fff;
 }
 
 /* Left-edge active indicator (VS Code / Discord), on the rail border. */
 .rail-icon.active::before {
-    content: '';
-    position: absolute;
-    left: -3px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 3px;
-    height: 24px;
-    background: linear-gradient(180deg, var(--accent-glow), var(--primary));
-    border-radius: 0 3px 3px 0;
-    box-shadow: 0 0 6px rgba(47, 111, 237, 0.5);
+    display: none;   /* 선택은 --select-bg 바탕으로만 (가장자리 막대·글로우 없음) */
 }
 
 /* Panel toggles (피드/충돌/설정) — independent on/off, layered over the live view.
    "On" reads as a filled pill, NOT the edge bar that marks the current tab, so a
    panel being open never looks like "you switched screens". */
 .rail-icon[data-action="right-panel"].active {
-    background: var(--primary-muted);
+    background: var(--select-bg);
 }
 .rail-icon[data-action="right-panel"].active:hover {
-    background: rgba(47, 111, 237, 0.20);
+    background: rgba(91, 140, 255, 0.24);
 }
 .rail-icon[data-action="right-panel"].active::before {
     display: none;
@@ -159,9 +140,9 @@
 /* Persistent label beneath each icon — these switch whole screens, so they're
    always named (no drawer). */
 .rail-label {
-    font-family: var(--font-body);
-    font-size: 0.55rem;
-    font-weight: 600;
+    font-family: var(--font-ui);
+    font-size: 10.5px;
+    font-weight: 500;
     letter-spacing: 0;
     line-height: 1;
     white-space: nowrap;
@@ -170,7 +151,7 @@
 
 .rail-badge {
     position: absolute;
-    top: 0px;
+    top: 2px;
     left: 50%;
     margin-left: 0px;    /* upper edge of the centred glyph, nudged slightly left */
     right: auto;
@@ -180,15 +161,15 @@
     color: #fff;
     font-size: 0.625rem;
     font-weight: 700;
-    border-radius: 7px;
+    border-radius: var(--radius-full);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0 2px;
-    border: 1px solid var(--bg-color);
+    border: 1px solid rgba(20, 26, 38, 0.9);
     /* a 14px notification pip, not a gauge readout — the cockpit data face reads
        heavy/odd this small; a clean tabular sans sits cleaner in the circle */
-    font-family: var(--font-body);
+    font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
     line-height: 1;
 }
@@ -196,9 +177,9 @@
 /* Group divider — separates the live view from the analysis models. Also the
    anchor ModelRegistry inserts model buttons after. */
 .rail-divider {
-    width: 26px;
+    width: 28px;
     height: 1px;
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.10);
     margin: 3px auto;        /* slight breathing room + flex gap */
     flex-shrink: 0;
 }
@@ -219,19 +200,13 @@
 
 
 #centerColumn {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    min-width: 0;
-    position: relative;
+    position: absolute;
+    inset: 0;
 }
 
 #mapRow {
-    flex: 1;
-    display: flex;
-    min-height: 0;
-    position: relative;
+    position: absolute;
+    inset: 0;
 }
 
 
@@ -242,24 +217,40 @@
 }
 
 #mapArea {
-    flex: 1;
-    position: relative;
-    min-height: 0;
+    position: absolute;
+    inset: 0;
 }
 
 /* Right Panel */
 .right-panel {
-    width: 0;
+    /* 뜬 유리 패널 — 지도를 리사이즈하지 않고 위에 겹친다. 줌 버튼(12+90) 위에서 끝나 줌은 늘 보인다.
+       열기/닫기는 transition 이라 도중에 반대로 눌러도 지금 위치에서 되돌아간다. */
+    position: absolute;
+    top: 70px;
+    right: 12px;
+    bottom: 114px;
+    width: 340px;
+    z-index: 1000;
     overflow: hidden;
-    background: var(--bg-color);
-    border-left: 1px solid rgba(255, 255, 255, 0.03);
-    transition: width 0.3s ease;
     display: flex;
     flex-direction: column;
+    border-radius: var(--radius-panel);
+    background: var(--glass-panel-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
+    transform: translateX(calc(100% + 24px));
+    opacity: 0;
+    pointer-events: none;
+    transition: transform var(--dur-exit) var(--ease-exit), opacity var(--dur-exit) var(--ease-exit);
 }
 
 .right-panel.open {
-    width: 320px;
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    transition: transform var(--dur-enter) var(--ease-spring), opacity var(--dur-micro) ease-out;
 }
 
 .right-panel-view {
@@ -542,14 +533,26 @@
 
 /* Bottom Stats Bar */
 #bottomBar {
-    height: 38px;
-    background: var(--bg-color);
-    border-top: 1px solid rgba(130, 165, 215, 0.18);   /* frame hairline (matches header/rail) */
-    display: grid;
-    grid-template-columns: 2fr 1px 1fr 1px 1fr 1px 1.5fr;
+    /* 뜬 하단 요약 — 가운데 정렬 유리 띠 */
+    position: absolute;
+    bottom: 12px;
+    left: 0;
+    z-index: 1000;
+    height: 44px;
+    max-width: calc(100% - 184px);
+    display: flex;
     align-items: center;
-    flex-shrink: 0;
+    padding: 0 6px;
+    border-radius: var(--radius-bar);
+    background: var(--glass-chrome-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     overflow: hidden;
+    right: 0;
+    margin: 0 auto;
+    width: max-content;
 }
 
 #statRisk .bottom-val {
@@ -562,40 +565,39 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 0 14px;
+    padding: 0 12px;
     cursor: pointer;
-    height: 100%;
-    transition: background 0.15s;
+    height: 34px;
+    transition: background var(--dur-micro);
     min-width: 0;
+    border-radius: 10px;
+    flex-shrink: 0;
 }
 
 .bottom-stat:hover {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgba(255, 255, 255, 0.06);
 }
 
 .bottom-stat.active {
-    background: rgba(47, 111, 237, 0.06);
+    background: var(--select-bg);
 }
 
 .bottom-label {
-    color: var(--primary);
-    font-size: 10px;
-    letter-spacing: 1px;
-    font-weight: 600;
-    font-family: var(--font-data);
+    color: rgba(235, 240, 250, 0.62);
+    font: 500 12px var(--font-ui);
 }
 
 .bottom-val {
-    color: var(--text-main);
-    font-size: 13px;
-    font-weight: 600;
-    font-family: var(--font-data);
+    color: #fff;
+    font: 600 14px var(--font-ui);
+    font-variant-numeric: tabular-nums;
 }
 
 .bottom-sep {
     width: 1px;
-    height: 100%;
-    background: var(--panel-border);
+    height: 20px;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.10);
 }
 
 .stat-card {
@@ -627,7 +629,7 @@
 .bottom-detail-popup {
     display: none;
     position: absolute;
-    bottom: 46px;
+    bottom: 64px;
     left: 0;
     width: 440px;
     background: var(--panel-bg-solid);
@@ -1138,6 +1140,8 @@
     transform: translateX(100%);
     transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
+    padding: 70px 0 0 80px;
+    box-sizing: border-box;
 }
 
 #dedicatedScreen.active {
@@ -2359,12 +2363,19 @@ body {
 
 /* Top Navigation Header */
 .header-bar {
-    flex-shrink: 0;
-    background: var(--bg-color);
-    position: relative;
-    /* Visible frame hairline — SAME value on header-bottom / rail-right / footer-top
-       so the three chrome edges read as one VS Code-style frame. */
-    border-bottom: 1px solid rgba(130, 165, 215, 0.18);
+    /* 뜬 상단 바 */
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    height: 46px;
+    z-index: 1050;
+    border-radius: var(--radius-bar);
+    background: var(--glass-chrome-bg);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .header-inner {
@@ -2375,7 +2386,7 @@ body {
     padding: 0 14px;
 }
 
-/* 브랜드: 작은 파랑 사각 마크 + 워드마크 (Orbitron·부제 제거) */
+/* 브랜드: M 마크(둥근 사각) + 워드마크 — 기존 M 은 살리고 Orbitron·원형·부제만 걷어냄 */
 .header-brand {
     display: flex;
     align-items: center;
@@ -2392,6 +2403,11 @@ body {
     border-radius: 7px;
     background: linear-gradient(145deg, #5b8cff, #2a5bd7);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font: 700 13px/1 'Pretendard Variable', sans-serif;
+    letter-spacing: 0;
 }
 
 /* 통계 알약 — 숫자만 제자리에서 바뀐다 */
@@ -3895,8 +3911,8 @@ body {
 /* Map Navigation Controls */
 #mapNavControls {
     position: absolute;
-    bottom: 20px;
-    right: 20px;
+    bottom: 12px;
+    right: 12px;
     z-index: 100;
 }
 
@@ -4135,8 +4151,8 @@ body {
 
 #mapTopBar {
     position: absolute;
-    top: 12px;
-    left: 12px;
+    top: 70px;
+    left: 80px;
     right: 12px;
     z-index: 100;
     display: flex;
@@ -4150,7 +4166,7 @@ body {
 
 #mapTopBar #mapSearchWrap {
     order: -1;
-    margin-left: 20px;
+    margin-left: 0;
     margin-right: auto;
 }
 
@@ -4180,8 +4196,8 @@ body {
    top bar). Zoom controls sit bottom-right, so no overlap. */
 #layerChips {
     position: absolute;
-    top: 56px;     /* directly below the 2D/3D toggle (12 + 36 + 8 gap) */
-    right: 32px;   /* same right edge as the 2D/3D toggle → clean aligned column */
+    top: 114px;
+    right: 12px;
     z-index: 100;
     display: flex;
     flex-direction: column;
@@ -4189,11 +4205,13 @@ body {
     width: 134px;   /* match the 2D/3D toggle width for a clean aligned column */
     box-sizing: border-box;
     background: var(--map-glass-bg);
-    border: 1px solid var(--map-glass-border);
-    border-radius: 10px;
+    border: var(--glass-border);
+    border-radius: var(--radius-bar);
     padding: 5px;
-    backdrop-filter: blur(8px);
+    backdrop-filter: var(--glass-blur);
     box-shadow: var(--map-glass-shadow);
+    -webkit-backdrop-filter: var(--glass-blur);
+    transition: transform var(--dur-exit) var(--ease-exit);
 }
 
 /* Two hit-zones per chip: [ left = open panel ] | [ right = toggle ].
@@ -4807,8 +4825,8 @@ body {
 /* 3D/2D 토글 — 세그먼트 컨트롤 + 슬라이딩 인디케이터 (택일 컨트롤) */
 #mapModeToggle {
     position: absolute;
-    top: 12px;
-    right: 32px;
+    top: 70px;
+    right: 12px;
     z-index: 100;
     display: flex;
     gap: 0;
@@ -4818,11 +4836,13 @@ body {
     box-sizing: border-box;
     /* Shared map-control glass (see --map-glass-* tokens) */
     background: var(--map-glass-bg);
-    border: 1px solid var(--map-glass-border);
+    border: var(--glass-border);
     box-shadow: var(--map-glass-shadow);
-    border-radius: 10px;
+    border-radius: var(--radius-bar);
     padding: 3px;
-    backdrop-filter: blur(8px);
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    transition: transform var(--dur-exit) var(--ease-exit);
 }
 
 /* 모니터 패널 트리거(충돌/피드) — same glass pill as #mapModeToggle, sitting just
@@ -6558,8 +6578,8 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── Chat Floating Bubble ── */
 .chat-bubble {
     position: fixed;
-    bottom: 72px;
-    left: 60px;
+    bottom: 12px;
+    left: 12px;
     width: 48px;
     height: 48px;
     border-radius: 50%;
@@ -6588,8 +6608,8 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── Chat Panel ── */
 .chat-panel {
     position: fixed;
-    bottom: 72px;
-    left: 60px;
+    bottom: 12px;
+    left: 80px;
     width: 360px;
     height: 460px;
     display: none;
@@ -7078,7 +7098,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── Hazard Legend Panel — dark glassmorphism ── */
 .hazard-legend-panel {
     position: absolute;
-    left: 16px;
+    left: 80px;
     bottom: 128px;          /* sit above the chat bubble (bottom:72 + 48px) */
     z-index: 500;
     display: none;
@@ -7337,7 +7357,7 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
 .map-area-select-btn {
     display: none;
     position: absolute;
-    top: 12px;
+    top: 70px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 500;
@@ -9244,6 +9264,13 @@ button, .btn, [class*="-btn"] {
 /* end detail modal + 실행 zone */
 
 /* AIS 피드 끊김 표시는 상단 바 상태 알약(TopBar.status("feed"))이 맡는다 */
+
+/* 우측 패널이 열려 있는 동안 오른쪽 위 지도 컨트롤이 패널(340+12) 만큼 비켜난다 (줌은 패널 아래라 그대로) */
+body.panel-open #mapModeToggle,
+body.panel-open #layerChips {
+    transform: translateX(-352px);
+    transition: transform var(--dur-enter) var(--ease-spring);
+}
 
 /* AI 분석 꺼짐 — 하단 "위험" 숫자 옆 출처 표시, 충돌 패널 AI 탭 빈 상태 (spec §6.4) */
 .risk-src {

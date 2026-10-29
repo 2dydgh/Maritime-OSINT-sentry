@@ -29,7 +29,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/lipis/flag-icons@7.2.3/css/flag-icons.min.css">
 
     <!-- Application Styles -->
-    <link rel="stylesheet" href="css/main.css?v=305">
+    <link rel="stylesheet" href="css/main.css?v=308">
     <!-- ECharts for data visualization -->
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
     <!-- Three.js for 3D visualization -->
@@ -55,7 +55,7 @@
     <header class="header-bar">
         <div class="header-inner">
             <div class="header-brand" onclick="location.reload()" title="홈">
-                <span class="brand-mark" aria-hidden="true"></span>
+                <span class="brand-mark" aria-hidden="true">M</span>
                 <span class="brand-name">Maritime Sentry</span>
             </div>
             <div class="tb-pills">
@@ -112,7 +112,6 @@
 
     <!-- Center Column (Map + Collision) -->
     <div id="centerColumn">
-    <!-- 피드 상태 바: 지도 영역 상단 풀폭(왼쪽 레일은 덮지 않음). fallback/down 일 때만 표시 -->
     <div id="mapRow">
     <div id="mapArea">
         <div id="cesiumContainer"></div>
@@ -490,27 +489,27 @@
     <!-- Bottom Stats Bar -->
     <div id="bottomBar">
         <div class="bottom-stat" id="statRisk">
-            <span class="bottom-label">RISK</span>
+            <span class="bottom-label">위험</span>
             <span class="stat-card-value stat-card-value-risk bottom-val" id="bottomRisk">0</span>
             <div class="risk-area-bars" id="riskAreaBars"></div>
         </div>
         <div class="bottom-sep"></div>
         <div class="bottom-stat" id="statWind">
-            <span class="bottom-label">WIND</span>
+            <span class="bottom-label">풍속</span>
             <span class="stat-card-value bottom-val" id="bottomWind">0<span class="stat-card-unit">kt</span></span>
             <span class="stat-card-loc" id="bottomWindLoc"></span>
         </div>
         <div class="bottom-sep"></div>
         <div class="bottom-stat" id="statWave">
-            <span class="bottom-label">WAVE</span>
+            <span class="bottom-label">파고</span>
             <span class="stat-card-value bottom-val" id="bottomWave">0<span class="stat-card-unit">m</span></span>
             <span class="stat-card-loc" id="bottomWaveLoc"></span>
         </div>
         <div class="bottom-sep"></div>
         <div class="bottom-stat" id="statFlag" title="선적국 — 전체 국적 수 · 깃발은 상위 5개국 (클릭: 전체 분포)">
-            <span class="bottom-label">FLAG</span>
+            <span class="bottom-label">선적국</span>
             <span class="stat-card-value bottom-val" id="bottomFlagCount">0</span>
-            <span class="flag-top5-tag">TOP5</span>
+            <span class="flag-top5-tag">상위 5</span>
             <span class="flag-emojis" id="flagEmojis"></span>
         </div>
     </div>
@@ -573,7 +572,7 @@
     <script src="js/data-service.js?v=1"></script>
     <script src="js/top-bar.js?v=1"></script>
     <script src="js/sparkline.js?v=6"></script>
-    <script src="js/layout-manager.js?v=12"></script>
+    <script src="js/layout-manager.js?v=13"></script>
     <script src="js/model-registry.js?v=13"></script>
     <script src="js/dark-ship.js?v=1"></script>
     <script src="js/ship-builders.js?v=7"></script>
