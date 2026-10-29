@@ -1,4 +1,4 @@
-@import url('theme.css?v=8');
+@import url('theme.css?v=9');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -372,33 +372,34 @@
 
 .ship-stat-card {
     flex: 1;
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 0;
+    border-radius: var(--radius-row);
     padding: 9px 8px;
     text-align: center;
 }
 
 .ship-stat-label {
-    color: var(--text-sub);
-    font-size: 10px;
-    letter-spacing: 1px;
-    font-weight: 600;
-    font-family: var(--font-data);
-    text-transform: uppercase;
+    color: rgba(235, 240, 250, 0.6);
+    font-size: 11px;
+    letter-spacing: 0;
+    font-weight: 500;
+    font-family: var(--font-ui);
 }
 
 .ship-stat-value {
     color: var(--text-main);
     font-size: 16px;
-    font-weight: 700;
-    font-family: var(--font-data);
+    font-weight: 650;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
 }
 
 .ship-stat-unit {
-    color: var(--text-sub);
-    font-size: 10px;
-    font-family: var(--font-body);
+    color: rgba(235, 240, 250, 0.5);
+    font-size: 11px;
+    font-family: var(--font-ui);
+    letter-spacing: 0;
 }
 
 .ship-stat-icon {
@@ -426,9 +427,9 @@
 }
 
 .ship-detail-card {
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-border);
-    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 0;
+    border-radius: var(--radius-row);
     overflow: hidden;
     margin-bottom: 12px;
 }
@@ -437,7 +438,7 @@
     display: flex;
     justify-content: space-between;
     padding: 8px 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .ship-detail-row:last-child {
@@ -445,18 +446,19 @@
 }
 
 .ship-detail-key {
-    color: var(--text-sub);
-    font-size: 10px;
-    font-family: var(--font-data);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+    color: rgba(235, 240, 250, 0.6);
+    font-size: 12px;
+    font-family: var(--font-ui);
+    letter-spacing: 0;
     align-self: center;
+    font-weight: 500;
 }
 
 .ship-detail-val {
-    color: var(--text-main);
-    font-size: 11px;
-    font-family: var(--font-data);
+    color: #fff;
+    font-size: 12px;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
 }
 
 /* ── Ship detail-panel: identity header ── */
@@ -1526,11 +1528,10 @@
     width: 300px;
     min-height: 168px;
     padding: 26px 28px;
-    background: rgba(9, 13, 20, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 14px;
-    backdrop-filter: blur(3px);
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 .screen-empty-card > i {
@@ -1657,10 +1658,10 @@
 }
 
 .screen-empty-title {
-    font-family: var(--font-tactical, 'Rajdhani'), sans-serif;
+    font-family: var(--font-ui);
     font-size: 17px;
-    font-weight: 700;
-    letter-spacing: 1px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
     margin-bottom: 6px;
     color: #ffffff;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
@@ -1672,6 +1673,7 @@
     color: #d4dcea;
     line-height: 1.65;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+    font-family: var(--font-ui);
 }
 
 /* 사고 mode entry hint — centered over the 2D map */
@@ -2883,7 +2885,8 @@ body.intro-reveal .map-attrib { transition-delay: calc(var(--stagger) * 3); }
 /* 라이브 화면 글자 — 기존 글꼴 토큰을 이 영역 안에서만 Pretendard 로 바꾼다.
    다른 화면(전용 화면·횡요각 캔버스)은 그대로 — 그 화면 개편 때 같은 규칙을 적용한다. */
 .header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar,
-.bottom-detail-popup, .chat-panel, .chat-bubble, .map-toast {
+.bottom-detail-popup, .chat-panel, .chat-bubble, .map-toast,
+.drag-panel, #sentinelMenu, .route-viewer-wrap, .hazard-legend-panel, .hazard-entry-hint {
     --font-display: var(--font-ui);
     --font-body: var(--font-ui);
     --font-data: var(--font-ui);
@@ -2891,13 +2894,45 @@ body.intro-reveal .map-attrib { transition-delay: calc(var(--stagger) * 3); }
     --font-tactical: var(--font-ui);   /* :root 에서 Rajdhani 로 풀린 별칭 — 버튼·*-title 전역 !important 규칙이 쓴다 */
     font-variant-numeric: tabular-nums;
 }
-:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel) * {
+:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel, .drag-panel, #sentinelMenu, .route-viewer-wrap, .hazard-legend-panel, .hazard-entry-hint) * {
     text-transform: none !important;
 }
 /* 전역 버튼 규칙(Rajdhani 용 넓은 자간·700)을 라이브 화면에선 되돌린다 */
-:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel) :is(button, .btn, [class*="-btn"]) {
+:is(.header-bar, #leftSidebar, #mapArea, #rightPanel, #bottomBar, .bottom-detail-popup, .chat-panel, .drag-panel, #sentinelMenu, .route-viewer-wrap, .hazard-legend-panel, .hazard-entry-hint) :is(button, .btn, [class*="-btn"]) {
     letter-spacing: 0;
     font-weight: 600;
+}
+
+/* 지도 오른쪽 클릭 메뉴 (위성 영상 검색) — 일시적인 판: 불투명 유리색 */
+.map-context-menu {
+    position: fixed;
+    z-index: 9999;
+    min-width: 200px;
+    padding: 6px;
+    border-radius: var(--radius-bar);
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
+    font-family: var(--font-ui);
+}
+.map-context-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background var(--dur-micro), transform var(--dur-press);
+}
+.map-context-item:hover { background: rgba(255, 255, 255, 0.08); }
+.map-context-item:active { transform: scale(var(--press-scale)); }
+.map-context-sub {
+    padding: 2px 10px 6px;
+    color: rgba(235, 240, 250, 0.55);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
 }
 
 /* 지도 위 짧은 알림 (proximity.js) — 중립 유리, 성공 여부는 아이콘이 말한다 */
@@ -3851,11 +3886,10 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .drag-panel {
     display: flex;
     position: fixed;
-    background: var(--panel-gradient);
-    backdrop-filter: blur(6px);
-    border: 1px solid rgba(47, 111, 237, 0.12);
-    border-radius: 12px;
-    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5), 0 0 24px var(--glow-blue);
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     flex-direction: column;
     overflow: hidden;
     /* slide-in animation */
@@ -3866,14 +3900,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .drag-panel::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 1px;
-    background: var(--highlight-line);
-    z-index: 1;
+    display: none;
 }
 
 .drag-panel.visible {
@@ -3884,21 +3911,22 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .drag-panel-header {
     padding: 12px 16px;
-    border-bottom: 1px solid var(--panel-border);
+    border-bottom: 0;
     display: flex;
     justify-content: space-between;
     align-items: center;
     cursor: grab;
     user-select: none;
     flex-shrink: 0;
+    background: transparent;
 }
 
 .drag-panel-header .title {
-    color: var(--text-main);
-    font-family: var(--font-body);
-    font-size: 0.82rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
+    color: #fff;
+    font-family: var(--font-ui);
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3913,6 +3941,12 @@ body.dedicated-open #mapSearchWrap { display: none; }
     transition: color 0.2s;
     flex-shrink: 0;
     margin-left: 8px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--radius-full);
+    display: grid;
+    place-items: center;
 }
 
 .drag-panel-header .close-btn:hover {
@@ -3949,16 +3983,20 @@ body.dedicated-open #mapSearchWrap { display: none; }
 }
 
 .drag-panel-body th {
-    color: var(--text-dim);
+    color: rgba(235, 240, 250, 0.6);
     text-align: left;
     padding-right: 12px;
     white-space: nowrap;
     font-weight: 400;
+    font-family: var(--font-ui);
+    letter-spacing: 0;
 }
 
 .drag-panel-body td {
     color: var(--text-main);
     text-align: right;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
 }
 
 /* Time Control Bar — removed from UI, CSS kept minimal for JS references */
@@ -5209,7 +5247,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .route-mode-bar {
     position: absolute;
-    top: 12px;
+    top: 70px;
     left: 50%;
     transform: translateX(-50%) translateY(-40px);
     z-index: 101;
@@ -5461,13 +5499,16 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .route-overlay-panel {
     position: absolute;
     z-index: 100;
-    background: var(--panel-bg-solid);
-    border: 1px solid var(--panel-border);
-    border-radius: 12px;
+    background: var(--glass-panel-bg);
+    border: var(--glass-border);
+    border-radius: var(--radius-panel);
     pointer-events: auto;
     color: var(--text-main);
     font-family: var(--font-body);
     font-size: 13px;
+    backdrop-filter: var(--glass-blur);
+    -webkit-backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
 }
 
 #route-search-panel {
@@ -5482,28 +5523,22 @@ body.dedicated-open #mapSearchWrap { display: none; }
     align-items: center;
     justify-content: space-between;
     padding: 11px 14px;
-    border-bottom: 1px solid var(--panel-border);
+    border-bottom: 0;
+    background: transparent;
 }
 
 .route-panel-title {
     display: inline-flex;
     align-items: center;
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 0.9rem;
-    letter-spacing: 0.5px;
-    color: var(--text-sub);
+    font-family: var(--font-ui);
+    font-weight: 650;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+    color: #fff;
 }
 /* Shared navy marker — same as the other panel headers */
 .route-panel-title::before {
-    content: "";
-    width: 6px;
-    height: 6px;
-    margin-right: 9px;
-    border-radius: 1px;
-    background: var(--primary);
-    box-shadow: 0 0 6px var(--primary-glow);
-    flex-shrink: 0;
+    display: none;
 }
 
 .route-panel-toggle {
@@ -5667,14 +5702,15 @@ body.dedicated-open #mapSearchWrap { display: none; }
     flex: 1;
     background: var(--btn-surface);
     border: 1px solid var(--btn-border);
-    border-radius: var(--radius-pill);
+    border-radius: 8px;
     padding: 7px 0;
     color: #c3d0de;
-    font-family: var(--font-tactical, 'Rajdhani'), sans-serif;
-    font-weight: 700;
+    font-family: var(--font-ui);
+    font-weight: 600;
     font-size: 13px;
     cursor: pointer;
     transition: var(--btn-transition);
+    letter-spacing: 0;
 }
 
 .route-size-btn:hover:not(.active) {
@@ -5706,13 +5742,14 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .route-input-row input {
     flex: 1;
     background: rgba(255, 255, 255, 0.06);
-    border: 1px solid var(--panel-border);
-    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 10px;
     padding: 8px 10px;
     color: var(--text-main);
     font-size: 13px;
-    font-family: inherit;
+    font-family: var(--font-ui);
     outline: none;
+    min-width: 0;
 }
 
 .route-input-row input:focus {
@@ -5853,7 +5890,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 .route-search-btn {
     background: var(--primary);
     border: 1px solid var(--primary);
-    border-radius: var(--radius-pill);
+    border-radius: 10px;
     padding: 8px;
     color: #fff;
     font-weight: 600;
@@ -5861,6 +5898,8 @@ body.dedicated-open #mapSearchWrap { display: none; }
     cursor: pointer;
     text-align: center;
     transition: var(--btn-transition);
+    font-family: var(--font-ui);
+    letter-spacing: 0;
 }
 
 .route-search-btn:disabled {
@@ -6275,10 +6314,10 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     width: 100%;
     max-width: 100%;
     height: 140px;
-    border-radius: 6px;
+    border-radius: var(--radius-row);
     overflow: hidden;
-    background: transparent;
-    border: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.03);
+    border: 0;
     margin-top: 8px;
     cursor: grab;
     transition: border-color 0.2s, box-shadow 0.2s;
@@ -6868,10 +6907,10 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     align-items: center;
     gap: 6px;
     padding: 4px 12px;
-    background: var(--map-glass-bg);
-    border: 1px solid var(--map-glass-border);
-    border-radius: 6px;
-    font-family: var(--font-data);
+    background: rgba(20, 26, 38, 0.85);
+    border: var(--glass-border);
+    border-radius: var(--radius-full);
+    font-family: var(--font-ui);
     font-size: 0.68rem;
     backdrop-filter: blur(8px);
     box-shadow: var(--map-glass-shadow);
@@ -6964,15 +7003,14 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
 }
 
 .hlp-card {
-    background: rgba(6, 14, 30, 0.88);
-    border: 1px solid rgba(47, 111, 237, 0.25);
-    border-radius: 10px;
+    background: rgba(20, 26, 38, 0.92);
+    border: var(--glass-border);
+    border-radius: var(--radius-bar);
     padding: 14px 16px;
     /* Layered shadow so the dark card reads as elevated over the light chart */
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255,255,255,0.05);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     color: #c8d8f0;
     pointer-events: auto;
-    backdrop-filter: blur(8px);
 }
 
 /* Continuous risk scale — mirrors the hex color ramp (yellow→deep red) */
@@ -6997,12 +7035,12 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
 }
 
 .hlp-title {
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 1rem;
+    font-family: var(--font-ui);
+    font-weight: 650;
+    font-size: 15px;
     color: var(--secondary);
     margin-bottom: 10px;
-    letter-spacing: 0.1em;
+    letter-spacing: -0.01em;
     text-transform: uppercase;
 }
 
@@ -7201,20 +7239,20 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
     transform: translateX(-50%);
     z-index: 500;
     /* Shared map-control glass (matches search / toggle / layers / zoom) */
-    background: var(--map-glass-bg);
-    border: 1px solid var(--map-glass-border);
+    background: var(--glass-chrome-bg);
+    border: var(--glass-border);
     color: var(--text-main);
     padding: 6px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-full);
     font-size: 0.75rem;
     font-weight: 500;
     cursor: pointer;
     transition: all 0.2s;
-    font-family: var(--font-body);
+    font-family: var(--font-ui);
     align-items: center;
     gap: 6px;
     backdrop-filter: blur(8px);
-    box-shadow: var(--map-glass-shadow);
+    box-shadow: var(--glass-shadow), var(--glass-highlight);
     white-space: nowrap;
 }
 

@@ -133,7 +133,7 @@
        chrome = 글자 적은 판(상단 바·레일·컨트롤), panel = 글자 빽빽한 판(우측 패널·채팅) */
     --font-ui: 'Pretendard Variable', sans-serif;
     --glass-chrome-bg: rgba(20, 26, 38, .58);
-    --glass-panel-bg:  rgba(20, 26, 38, .78);
+    --glass-panel-bg:  rgba(20, 26, 38, .84);   /* 라벨 많은 지도 위에서도 blur 없이 읽히게 (.78 → .84) */
     --glass-blur: blur(22px) saturate(1.4);
     --glass-border: 1px solid rgba(255, 255, 255, .10);
     --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, .08);

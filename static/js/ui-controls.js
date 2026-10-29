@@ -897,27 +897,16 @@ fetchData();
 
 // ── Sentinel-2 Right-click Imagery Search ──
 document.body.insertAdjacentHTML('beforeend', '\
-    <div id="sentinelMenu" style="\
-        display:none; position:fixed; z-index:9999;\
-        background:rgba(10,14,27,0.96); border:1px solid rgba(0,40,120,0.4);\
-        border-radius:8px; padding:6px 0; min-width:210px;\
-        backdrop-filter:blur(12px); box-shadow:0 8px 32px rgba(0,0,0,0.6);\
-        font-family:\'JetBrains Mono\',\'Pretendard Variable\',monospace;">\
-        <div id="sentinelMenuBtn" style="\
-            padding:10px 16px; cursor:pointer; color:#fafafa; font-size:0.78rem;\
-            display:flex; align-items:center; gap:8px;"\
-            onmouseover="this.style.background=\'rgba(0,40,120,0.15)\'"\
-            onmouseout="this.style.background=\'transparent\'">\
-            \uc704\uc131 \uc601\uc0c1 \uac80\uc0c9 (Sentinel-2)\
+    <div id="sentinelMenu" class="map-context-menu" style="display:none;">\
+        <div id="sentinelMenuBtn" class="map-context-item">\
+            <i class="fa-solid fa-satellite"></i> \uc704\uc131 \uc601\uc0c1 \uac80\uc0c9\
         </div>\
-        <div style="padding:4px 16px 8px; color:rgba(47, 111, 237,0.45); font-size:0.68rem;">\
-            <span id="sentinelMenuCoords">--</span>\
-        </div>\
+        <div class="map-context-sub"><span id="sentinelMenuCoords">--</span></div>\
     </div>\
     <div id="sentinelCard" class="drag-panel">\
         <div id="sentinelCardHeader" class="drag-panel-header">\
             <span class="title">\
-                SENTINEL-2 IMAGERY\
+                위성 영상 · Sentinel-2\
             </span>\
             <button class="close-btn" onclick="document.getElementById(\'sentinelCard\').classList.remove(\'visible\');_removeSentinelMarker();">&#x2715;</button>\
         </div>\
@@ -1026,15 +1015,14 @@ document.getElementById('sentinelMenuBtn').addEventListener('click', async funct
         _addSentinelMarker(_sentinelLat, _sentinelLng);
 
         var dt = data.datetime ? new Date(data.datetime).toLocaleDateString('ko-KR') : '-';
-        var cc = data.cloud_cover !== null ? data.cloud_cover + '%' : '-';
-        var ccColor = parseFloat(data.cloud_cover) < 15 ? '#10b981' : parseFloat(data.cloud_cover) < 30 ? '#eab308' : '#ef4444';
+        var cc = data.cloud_cover !== null ? Math.round(data.cloud_cover) + '%' : '-';
         var href = data.fullres_url ? 'href="' + data.fullres_url + '" target="_blank"' : '';
 
         body.innerHTML =
-            (data.thumbnail_url ? '<a ' + href + '><img src="' + data.thumbnail_url + '" style="width:100%;border-radius:8px;border:1px solid var(--panel-border);display:block;margin-bottom:14px;"></a>' : '') +
+            (data.thumbnail_url ? '<a ' + href + '><img src="' + data.thumbnail_url + '" style="width:100%;border-radius:12px;display:block;margin-bottom:14px;"></a>' : '') +
             '<table>' +
             '<tr><th>\ucd2c\uc601\uc77c</th><td>' + dt + '</td></tr>' +
-            '<tr><th>\uad6c\ub984\ub7c9</th><td style="color:' + ccColor + ';">' + cc + '</td></tr>' +
+            '<tr><th>\uad6c\ub984\ub7c9</th><td>' + cc + '</td></tr>' +
             '<tr><th>\ud50c\ub7ab\ud3fc</th><td>' + (data.platform || 'Sentinel-2') + '</td></tr>' +
             '<tr><th>\uc88c\ud45c</th><td>' + _sentinelLat + '\u00b0, ' + _sentinelLng + '\u00b0</td></tr>' +
             '</table>' +
@@ -1182,23 +1170,23 @@ function showShipInfo(entityOrMmsi) {
     // Key stats cards (status moved into the header → 3rd card shows draught)
     var draughtTxt = s.draught ? parseFloat(s.draught).toFixed(1) : '–';
     var statsHtml = '<div class="ship-stats-row">';
-    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-gauge-high ship-stat-icon"></i><div class="ship-stat-label">SPEED</div><div class="ship-stat-value">' + speed + '</div><div class="ship-stat-unit">knots</div></div>';
-    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-compass ship-stat-icon"></i><div class="ship-stat-label">COURSE</div><div class="ship-stat-value">' + course + '°</div><div class="ship-stat-unit">COG</div></div>';
-    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-water ship-stat-icon"></i><div class="ship-stat-label">DRAUGHT</div><div class="ship-stat-value">' + draughtTxt + '</div><div class="ship-stat-unit">m</div></div>';
+    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-gauge-high ship-stat-icon"></i><div class="ship-stat-label">속력</div><div class="ship-stat-value">' + speed + '</div><div class="ship-stat-unit">kn</div></div>';
+    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-compass ship-stat-icon"></i><div class="ship-stat-label">침로</div><div class="ship-stat-value">' + course + '°</div><div class="ship-stat-unit">COG</div></div>';
+    statsHtml += '<div class="ship-stat-card"><i class="fa-solid fa-water ship-stat-icon"></i><div class="ship-stat-label">흘수</div><div class="ship-stat-value">' + draughtTxt + '</div><div class="ship-stat-unit">m</div></div>';
     statsHtml += '</div>';
 
     // Detail card rows
     var detailHtml = '<div class="ship-detail-card">';
     detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">MMSI</span><span class="ship-detail-val">' + s.mmsi + '</span></div>';
-    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Type</span><span class="ship-detail-val">' + (s.type || 'unknown') + '</span></div>';
-    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Country</span><span class="ship-detail-val">' + (s.country || 'UNKNOWN') + '</span></div>';
-    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Heading</span><span class="ship-detail-val">' + (s.heading || 0) + '°</span></div>';
-    if (s.length) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Length</span><span class="ship-detail-val">' + s.length + ' m</span></div>';
-    if (s.beam) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Beam</span><span class="ship-detail-val">' + s.beam + ' m</span></div>';
-    if (s.draught) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Draught</span><span class="ship-detail-val">' + s.draught + ' m</span></div>';
-    if (s.destination && s.destination !== 'UNKNOWN') detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Destination</span><span class="ship-detail-val">' + s.destination + '</span></div>';
+    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">종류</span><span class="ship-detail-val">' + _korShipType(s.type) + '</span></div>';
+    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">선적국</span><span class="ship-detail-val">' + (s.country && s.country !== 'UNKNOWN' ? s.country : '미상') + '</span></div>';
+    detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">선수방향</span><span class="ship-detail-val">' + (s.heading || 0) + '°</span></div>';
+    if (s.length) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">길이</span><span class="ship-detail-val">' + s.length + ' m</span></div>';
+    if (s.beam) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">폭</span><span class="ship-detail-val">' + s.beam + ' m</span></div>';
+    if (s.draught) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">흘수</span><span class="ship-detail-val">' + s.draught + ' m</span></div>';
+    if (s.destination && s.destination !== 'UNKNOWN') detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">목적지</span><span class="ship-detail-val">' + s.destination + '</span></div>';
     if (s.eta) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">ETA</span><span class="ship-detail-val">' + s.eta + '</span></div>';
-    if (s.callsign) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">Callsign</span><span class="ship-detail-val">' + s.callsign + '</span></div>';
+    if (s.callsign) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">호출부호</span><span class="ship-detail-val">' + s.callsign + '</span></div>';
     if (s.imo) detailHtml += '<div class="ship-detail-row"><span class="ship-detail-key">IMO</span><span class="ship-detail-val">' + s.imo + '</span></div>';
     detailHtml += '</div>';
 
@@ -1210,7 +1198,7 @@ function showShipInfo(entityOrMmsi) {
     var previewContainer = document.createElement('div');
     previewContainer.className = 'ship-preview-container ship-preview-lg';
     previewContainer.id = 'shipPreview3d';
-    previewContainer.title = 'Click to enlarge';
+    previewContainer.title = '눌러서 크게 보기';
     body.appendChild(previewContainer);
 
     // Stats + detail below the preview

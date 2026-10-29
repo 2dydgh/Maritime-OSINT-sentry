@@ -1590,12 +1590,12 @@ function _injectHazardHUD() {
     el.id = 'hazardHUD';
     el.className = 'hazard-hud';
     el.innerHTML =
-        '<span class="hud-label">COORD</span>' +
+        '<span class="hud-label">좌표</span>' +
         '<span class="hud-value" id="hudLat">--.-°N</span>' +
         '<span class="hud-sep">|</span>' +
         '<span class="hud-value" id="hudLng">---.-°E</span>' +
         '<span class="hud-sep">|</span>' +
-        '<span class="hud-label">ZOOM</span>' +
+        '<span class="hud-label">줌</span>' +
         '<span class="hud-value" id="hudZoom">--</span>';
     container.appendChild(el);
     _hazardHudEl = el;
