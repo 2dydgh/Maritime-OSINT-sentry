@@ -1,4 +1,4 @@
-@import url('theme.css?v=6');
+@import url('theme.css?v=7');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -4069,67 +4069,6 @@ body {
     display: none;
 }
 
-/* ── Vision Mode Filter Buttons ─────────────────── */
-.vision-mode-group {
-    display: flex;
-    gap: 4px;
-    align-items: center;
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid var(--panel-border);
-    border-radius: 10px;
-    padding: 4px;
-}
-
-.vmode-btn {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--text-dim);
-    padding: 4px 10px;
-    border-radius: var(--radius-pill);
-    cursor: pointer;
-    font-family: var(--font-data);
-    font-size: 0.65rem;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    transition: all 0.2s ease;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
-.vmode-btn:hover {
-    background: var(--btn-surface-hover);
-    color: var(--text-main);
-}
-
-.vmode-btn.active[data-mode="normal"] {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.2);
-    color: #ffffff;
-    box-shadow: 0 0 12px rgba(255, 255, 255, 0.12);
-}
-
-.vmode-btn.active[data-mode="nv"] {
-    background: rgba(0, 255, 80, 0.12);
-    border-color: rgba(0, 255, 80, 0.25);
-    color: #00ff50;
-    box-shadow: 0 0 12px rgba(0, 255, 80, 0.2);
-}
-
-.vmode-btn.active[data-mode="flir"] {
-    background: rgba(255, 120, 0, 0.12);
-    border-color: rgba(255, 120, 0, 0.25);
-    color: #ff7800;
-    box-shadow: 0 0 12px rgba(255, 120, 0, 0.2);
-}
-
-.vmode-btn.active[data-mode="crt"] {
-    background: rgba(47, 111, 237, 0.15);
-    border-color: rgba(47, 111, 237, 0.3);
-    color: var(--primary);
-    box-shadow: none;
-}
-
 #leafletContainer {
     width: 100%;
     height: 100%;
@@ -4192,18 +4131,6 @@ body {
    basemap-satellite class is toggled on the map container element by JS. */
 .basemap-satellite .leaflet-tile-pane {
     filter: brightness(1) contrast(1.05) saturate(0.75);
-}
-
-#leafletContainer.vision-nv {
-    filter: saturate(0.3) brightness(0.7) sepia(1) hue-rotate(80deg) brightness(1.3);
-}
-
-#leafletContainer.vision-flir {
-    filter: saturate(0) brightness(0.8) contrast(1.5);
-}
-
-#leafletContainer.vision-crt {
-    filter: saturate(0.5) brightness(0.9) contrast(1.2) sepia(0.3) hue-rotate(150deg);
 }
 
 #mapTopBar {
@@ -5300,11 +5227,6 @@ body {
 .layer-group:not(.collapsed) .layer-group-body {
     max-height: 500px;
     opacity: 1;
-}
-
-/* Vision mode button transition */
-.vmode-btn {
-    transition: all 0.25s ease;
 }
 
 /* Map mode button transition */
@@ -9388,7 +9310,7 @@ button, .btn, [class*="-btn"] {
 .rv-layout-b .rv-tb-back,
 .rv-layout-b .rv-cam-btn,
 .rv-layout-b .rv-action-btn,
-.map-mode-btn, .map-area-select-btn, .map-nav-btn, .vmode-btn,
+.map-mode-btn, .map-area-select-btn, .map-nav-btn,
 .route-swap-btn, .route-search-btn, .route-size-btn, .route-reset-btn,
 .route-rate-btn, .route-click-btn, .route-play-btn, .preset-btn,
 .chat-send-btn, .chat-suggestion-btn,
@@ -9399,7 +9321,7 @@ button, .btn, [class*="-btn"] {
 .rv-layout-b .rv-tb-back:active,
 .rv-layout-b .rv-cam-btn:active,
 .rv-layout-b .rv-action-btn:active,
-.map-mode-btn:active, .map-area-select-btn:active, .map-nav-btn:active, .vmode-btn:active,
+.map-mode-btn:active, .map-area-select-btn:active, .map-nav-btn:active,
 .route-swap-btn:active, .route-search-btn:active, .route-size-btn:active, .route-reset-btn:active,
 .route-rate-btn:active, .route-click-btn:active, .route-play-btn:active, .preset-btn:active,
 .chat-send-btn:active, .chat-suggestion-btn:active,
@@ -9415,7 +9337,7 @@ button, .btn, [class*="-btn"] {
 }
 .rv-layout-b .rv-scn-btn.active,
 .rv-layout-b .rv-viewseg-btn.active,
-.map-mode-btn.active, .vmode-btn.active,
+.map-mode-btn.active,
 .route-size-btn.active, .route-rate-btn.active {
     box-shadow: var(--seg-active-shadow);
 }
