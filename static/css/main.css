@@ -5667,7 +5667,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 .chat-panel {
     position: fixed;
     bottom: 68px;
-    left: 80px;
+    left: 92px;   /* 레일(오른쪽 끝 80px)과 12px 띄움 */
     width: 360px;
     height: 460px;
     display: flex;
@@ -7030,7 +7030,7 @@ body.panel-open #layerChips {
     --rv-ink2: rgba(235, 240, 250, .62);
     --rv-ink3: rgba(235, 240, 250, .45);
     --rv-line: rgba(255, 255, 255, .10);
-    --rv-top: 70px; --rv-left: 80px; --rv-gap: 12px; --rv-cond-w: 300px;
+    --rv-top: 70px; --rv-left: 92px; --rv-gap: 12px; --rv-cond-w: 300px;   /* 레일(오른쪽 끝 80px)과 12px 띄움 */
     position: fixed; inset: 0;
     font-family: var(--font-ui);
     color: var(--text-main);
@@ -7061,14 +7061,14 @@ body.panel-open #layerChips {
 /* ── 제목 줄 ── */
 .rv-sim .rv-titlebar {
     position: absolute; top: var(--rv-top); left: var(--rv-left); right: var(--rv-gap); z-index: 6;
-    height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 8px;
+    height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 16px;
     border-radius: var(--radius-bar);
 }
-.rv-sim .rv-tb-back, .rv-sim .rv-tb-btn {
+.rv-sim .rv-tb-btn {
     height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, .06);
     display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--rv-ink2); cursor: pointer;
 }
-.rv-sim .rv-tb-back:hover, .rv-sim .rv-tb-btn:hover { color: #fff; background: rgba(255, 255, 255, .10); }
+.rv-sim .rv-tb-btn:hover { color: #fff; background: rgba(255, 255, 255, .10); }
 .rv-sim .rv-tb-btn.active { color: #fff; background: rgba(47, 111, 237, .35); }
 .rv-sim .rv-tb-id { display: flex; flex-direction: column; min-width: 0; }
 .rv-sim .rv-tb-name { font-size: 16px; font-weight: 650; letter-spacing: -0.015em; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

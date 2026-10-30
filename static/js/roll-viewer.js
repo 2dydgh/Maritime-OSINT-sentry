@@ -496,7 +496,7 @@ var RollViewer = (function () {
 
     // 무대는 화면 전체 — 유리 판(왼쪽 레일 · 오른쪽 조건 패널 · 위 제목 줄과 판정 카드 · 아래 카메라)을 뺀
     // 가운데에 배가 오게 화면 중심을 옮긴다. 나눠보기는 반쪽마다 가운데라 renderSplit 이 지운다.
-    var STAGE_INSET = { left: 80, right: 324, top: 200, bottom: 56 };
+    var STAGE_INSET = { left: 92, right: 324, top: 200, bottom: 56 };   /* CSS --rv-left 와 같게 */
     function applyPanelViewOffset(w, h) {
         if (!camera) return;
         if (w > 900) camera.setViewOffset(w, h, (STAGE_INSET.right - STAGE_INSET.left) / 2, (STAGE_INSET.bottom - STAGE_INSET.top) / 2, w, h);
@@ -1292,7 +1292,7 @@ var RollViewer = (function () {
         return '7 · 높은 파도';
     }
 
-    // ── 제목 줄: ← 지구본 · 선명 · [한 척 | 모델 비교] · [상세] ──
+    // ── 제목 줄: 선명 · [한 척 | 모델 비교] · [상세] — 지구본 복귀는 레일의 '라이브' ──
     function buildTitleBar(ship) {
         var name = (ship && ship.name && ship.name !== 'UNKNOWN') ? _escHtml(ship.name) : ('MMSI ' + (ship && ship.mmsi || '—'));
         var typeKo = SHIP_TYPE_KO[shipType] || '기타';
@@ -1301,7 +1301,6 @@ var RollViewer = (function () {
         var bar = document.createElement('header');
         bar.className = 'rv-titlebar rv-glass';
         bar.innerHTML =
-            '<button class="rv-tb-back" id="rv-tb-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>지구본</span></button>' +
             '<div class="rv-tb-id">' +
                 '<span class="rv-tb-name">' + name + '</span>' +
                 '<span class="rv-tb-meta">' + [typeKo, lenTxt, sogTxt].filter(Boolean).join(' · ') + '</span>' +
@@ -1318,9 +1317,6 @@ var RollViewer = (function () {
                 (RollPrediction.isMock ? '<span class="rv-mock-tag">AI 예측 · 준비 중</span>' : '') +
             '</div>' +
             '<button class="rv-tb-btn" id="rv-tb-detail" aria-expanded="false" aria-controls="rv-drawer"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>상세</span></button>';
-        bar.querySelector('#rv-tb-back').addEventListener('click', function () {
-            if (window.LayoutManager) LayoutManager.closeDedicatedPanel();
-        });
         bar.querySelector('#rv-mode-single').addEventListener('click', function () { setCompareMode(false); });
         bar.querySelector('#rv-mode-compare').addEventListener('click', function () { setCompareMode(true); });
         bar.querySelector('#rv-view-overlay').addEventListener('click', function () { setShipViewMode(true); });
