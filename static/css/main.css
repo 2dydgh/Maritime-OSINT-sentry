@@ -3987,10 +3987,8 @@ body.dedicated-open #mapSearchWrap { display: none; }
     left: 3px;
     width: calc((100% - 6px) / 2);
     border-radius: var(--radius-pill);
-    /* Gradient pill (matches the detail-panel accent gradient) */
-    background: var(--primary);
-    box-shadow: 0 0 10px rgba(47, 111, 237, 0.4);
-    transition: transform 0.3s cubic-bezier(0.45, 0.05, 0.2, 1);
+    background: var(--primary);   /* 채워진 바탕 + 흰 글자 — 빛 번짐 없이 */
+    transition: transform var(--dur-enter) var(--ease-spring);
     z-index: 0;
     pointer-events: none;
 }
@@ -4028,8 +4026,6 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 .map-mode-btn:hover:not(.active) {
     color: var(--text-main);
-    border-color: var(--btn-overlay-border-hover);
-    box-shadow: var(--btn-overlay-glow-hover);
 }
 
 .ship-tooltip-2d {
@@ -4333,7 +4329,7 @@ body.dedicated-open #mapSearchWrap { display: none; }
 
 /* Map mode button transition */
 .map-mode-btn {
-    transition: all 0.2s ease;
+    transition: color var(--dur-micro) ease, transform var(--dur-press) ease;
 }
 
 /* Scrollbar fade-in */
@@ -6959,7 +6955,6 @@ body.panel-open #layerChips {
    ════════════════════════════════════════════════════════════════════════ */
 
 /* 솟은 컨트롤: 표면 있는 버튼류 전역 — 상단 하이라이트 + 프레스 시 0.5px 가라앉음 */
-.map-mode-btn,
 .map-area-select-btn,
 .map-nav-btn,
 .route-swap-btn,
@@ -6977,7 +6972,7 @@ body.panel-open #layerChips {
 .leaflet-control-zoom-out {
     box-shadow: var(--raise-shadow);
 }
-.map-mode-btn:active,
+.map-mode-btn:active { transform: scale(var(--press-scale)); }   /* 3D/2D 토글 — 그림자 없이 눌림만 */
 .map-area-select-btn:active,
 .map-nav-btn:active,
 .route-swap-btn:active,
@@ -6996,7 +6991,6 @@ body.panel-open #layerChips {
     transform: scale(var(--press-scale));
     box-shadow: var(--press-shadow);
 }
-.map-mode-btn.active,
 .route-size-btn.active,
 .route-rate-btn.active {
     box-shadow: var(--seg-active-shadow);
