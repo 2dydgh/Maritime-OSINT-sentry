@@ -6153,7 +6153,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
 /* ── Hazard Legend Panel — dark glassmorphism ── */
 .hazard-legend-panel {
     position: absolute;
-    left: 80px;
+    left: 92px;   /* 레일(오른쪽 끝 80px)과 12px 띄움 */
     bottom: 128px;          /* sit above the chat bubble (bottom:72 + 48px) */
     z-index: 500;
     display: none;
@@ -6163,7 +6163,7 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     pointer-events: none;
     opacity: 1;
     transition: opacity 0.2s ease;
-    animation: fadeSlideUp 0.3s ease-out forwards;
+    animation: fadeSlideUp 0.3s ease-out;   /* forwards 금지 — 끝난 뒤에도 붙잡으면 안쪽 유리 카드의 블러가 지도에 닿지 않는다 */
 }
 
 #mapArea.hazard-active .hazard-legend-panel { display: flex; }
@@ -6495,7 +6495,7 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
     flex-direction: column;
     overflow: hidden;
     backdrop-filter: blur(12px);
-    animation: fadeSlideUp 0.3s ease-out forwards;
+    animation: fadeSlideUp 0.3s ease-out;   /* forwards 금지 — 유리 블러가 뒤에 닿게 */
 }
 
 .hazard-area-result ::-webkit-scrollbar {
