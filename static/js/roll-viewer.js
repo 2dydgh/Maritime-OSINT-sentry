@@ -458,6 +458,7 @@ var RollViewer = (function () {
         canvasWrap.className = 'roll-viewer-canvas-wrap rv-stage';
         canvasWrap.id = 'rv-stage';
         layout.appendChild(canvasWrap);
+        layout.appendChild(buildBackButton());
         layout.appendChild(buildTitleBar(ship));
         layout.appendChild(buildVerdictCard());
         layout.appendChild(buildConditionsPanel());
@@ -1292,7 +1293,16 @@ var RollViewer = (function () {
         return '7 · 높은 파도';
     }
 
-    // ── 제목 줄: 선명 · [한 척 | 모델 비교] · [상세] — 지구본 복귀는 레일의 '라이브' ──
+    // ── 지구본으로 — 제목 줄과 떨어진 작은 유리 버튼(제목 줄이 레일 쪽으로 길게 뻗지 않게) ──
+    function buildBackButton() {
+        var b = document.createElement('button');
+        b.className = 'rv-back rv-glass';
+        b.innerHTML = '<i class="fa-solid fa-arrow-left" aria-hidden="true"></i><span>지구본</span>';
+        b.addEventListener('click', function () { if (window.LayoutManager) LayoutManager.closeDedicatedPanel(); });
+        return b;
+    }
+
+    // ── 제목 줄: 선명 · [한 척 | 모델 비교] · [상세] ──
     function buildTitleBar(ship) {
         var name = (ship && ship.name && ship.name !== 'UNKNOWN') ? _escHtml(ship.name) : ('MMSI ' + (ship && ship.mmsi || '—'));
         var typeKo = SHIP_TYPE_KO[shipType] || '기타';

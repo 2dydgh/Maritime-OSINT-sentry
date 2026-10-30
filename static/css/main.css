@@ -7031,6 +7031,7 @@ body.panel-open #layerChips {
     --rv-ink3: rgba(235, 240, 250, .45);
     --rv-line: rgba(255, 255, 255, .10);
     --rv-top: 70px; --rv-left: 92px; --rv-gap: 12px; --rv-cond-w: 300px;   /* 레일(오른쪽 끝 80px)과 12px 띄움 */
+    --rv-back-w: 98px;   /* '← 지구본' 버튼 폭 — 제목 줄은 그 오른쪽에서 시작 */
     position: fixed; inset: 0;
     font-family: var(--font-ui);
     color: var(--text-main);
@@ -7059,8 +7060,17 @@ body.panel-open #layerChips {
 .rv-seg-sm .rv-seg-btn { padding: 5px 9px; font-size: 12px; }
 
 /* ── 제목 줄 ── */
+.rv-sim .rv-back {
+    position: absolute; top: var(--rv-top); left: var(--rv-left); z-index: 6;
+    width: var(--rv-back-w); height: 52px; border-radius: var(--radius-bar);
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    font-size: 13px; color: var(--rv-ink2); cursor: pointer;
+    transition: color var(--dur-micro) ease, transform var(--dur-press) ease;
+}
+.rv-sim .rv-back:hover { color: #fff; }
+.rv-sim .rv-back:active { transform: scale(var(--press-scale)); }
 .rv-sim .rv-titlebar {
-    position: absolute; top: var(--rv-top); left: var(--rv-left); right: var(--rv-gap); z-index: 6;
+    position: absolute; top: var(--rv-top); left: calc(var(--rv-left) + var(--rv-back-w) + var(--rv-gap)); right: var(--rv-gap); z-index: 6;
     height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 16px;
     border-radius: var(--radius-bar);
 }
