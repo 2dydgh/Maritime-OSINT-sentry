@@ -1,4 +1,4 @@
-@import url('theme.css?v=11');
+@import url('theme.css?v=15');
 
 /* 키보드 포커스 링 — 전역 */
 :focus-visible {
@@ -1882,7 +1882,7 @@ body {
 }
 
 .collapse-btn:hover {
-    color: var(--secondary);
+    color: var(--text-sub);
 }
 
 .feed-list {
@@ -6439,7 +6439,7 @@ body:has(.chat-panel.chat-panel-open) .hazard-legend-panel {
     white-space: nowrap;
 }
 
-.map-area-select-btn i { color: var(--secondary); }
+.map-area-select-btn i { color: var(--text-sub); }
 
 .map-area-select-btn:hover {
     background: rgba(15, 30, 60, 0.92);
@@ -7251,3 +7251,27 @@ body.panel-open #layerChips {
 .rv-pick-tag { flex: 0 0 auto; font-size: 11px; color: var(--rv-ink2); padding: 2px 7px; border-radius: var(--radius-full); background: rgba(255, 255, 255, .06); }
 .rv-pick-row > i { flex: 0 0 auto; font-size: 11px; color: var(--rv-ink3); }
 .rv-pick-empty { margin: 14px 2px 4px; font-size: 13px; color: var(--rv-ink2); }
+
+/* ══ 두 색 규칙 — 로고 아랫반(--primary #2f6fed) = 흰 글자가 올라가는 채워진 바탕(버튼·선택된 탭 바탕·토글),
+   로고 윗반(--secondary #9dbcff) = 바탕 없이 가리키는 강조(선·글자·아이콘·작은 점·슬라이더 채움·선택된 글자·포커스).
+   위험도 색(빨강·주황·금)은 따로. ══ */
+:is(.detail-wx-loc, .stat-card-label, .model-card-icon, .region-toggle, .region-dropdown .region-item.active,
+    .panel-section h2, .feed-panel-header, #shipFilterPanel > .panel-master-header h3, .layer-group-header .lg-badge,
+    .drawer-header-title, .collision-count-badge, .collision-tab-btn.active i, #mapSearchIcon, .search-result-item .sri-icon,
+    .place-info-wiki, .search-marker-label, .summary-total-badge, .nearby-modal-count, .chat-plan-label,
+    .rv-period-marker-te span, .rv-link) { color: var(--secondary); }
+.model-card:hover::after { color: var(--secondary); }
+/* 바탕 없이 primary 를 포인트로만 쓰는 곳 — 그 안에서 primary 를 하늘색으로 (가상 요소·캔버스 트레이스까지 따라온다) */
+:is(.mini-bar, .rv-period-marker-te, .rv-an-swatch-te, .search-marker-dot, .route-mode-bar-dot, .har-title,
+    .rv-trace-title, .rv-turn-bar, .rv-cl, .roll-viewer-section-title, .collision-row.selected, .chat-plan,
+    .rv-row input[type="range"], #routeSpeedSlider, .route-progress-thumb, .rv-drawer, .rv-trace-swatch) { --primary: var(--secondary); }
+:is(.rv-sim, .route-viewer-wrap) :focus-visible,
+.route-swap-btn:focus-visible { outline-color: var(--secondary); }
+/* 선택 상태·중립 숫자 */
+.rail-icon.active > i,
+.rv-seg-btn.active,
+.collision-tab-btn.active,
+.route-play-btn,
+#tbShips b { color: var(--secondary); }
+/* 트레이스: 물리 모델(진실) = 하늘색 실선이 주인공, AI 예측은 한발 물러난 회청색 */
+.rv-drawer { --accent-glow: #94aab5; }

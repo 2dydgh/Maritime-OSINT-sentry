@@ -3192,6 +3192,12 @@ var RollViewer = (function () {
         if (!traceCollapsed) _traceDraw(now);
     }
 
+    // '#9dbcff' → 'rgba(157, 188, 255, a)' (토큰이 hex 가 아니면 글로우 없음)
+    function _hexAlpha(hex, a) {
+        var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+        return m ? 'rgba(' + parseInt(m[1], 16) + ', ' + parseInt(m[2], 16) + ', ' + parseInt(m[3], 16) + ', ' + a + ')' : 'rgba(0, 0, 0, 0)';
+    }
+
     function _traceDraw(now) {
         var ctx = traceCtx, cv = traceCanvas;
         if (!ctx || !cv || !cv.width || traceBuf.length < 2) return;
@@ -3200,10 +3206,9 @@ var RollViewer = (function () {
             var cs = getComputedStyle(cv);   // 화면 안 토큰(.rv-sim 은 글꼴을 Pretendard 로 바꾼다)
             var _v = function (name, fb) { var v = cs.getPropertyValue(name).trim(); return v || fb; };
             traceCol = {
-                real: _v('--primary', '#2f6fed'),        // 물리 모델 — primary 네이비 (진한 쪽 = 진실)
-                pred: _v('--accent-glow', '#7cb9f4'),    // 예측 — 같은 계열 밝은 파랑 (밝은 쪽 = 추정)
-                realGlow: 'rgba(47, 111, 237, 0.5)',
-                predGlow: 'rgba(124, 185, 244, 0.4)',
+                real: _v('--primary', '#9dbcff'),        // 물리 모델 — 서랍에선 --secondary 하늘색(주인공 선)
+                pred: _v('--accent-glow', '#94aab5'),    // 예측 — 서랍에선 회청색(.rv-drawer 가 바꾼다), 물리 모델보다 한발 물러남
+                realGlow: null, predGlow: null,   // 아래에서 선 색으로
                 danger: _v('--sev-danger', '#ef4444'),
                 band: 'rgba(148, 170, 190, 0.14)',       // 오차 밴드 — 중립 저채도
                 grid: 'rgba(148, 170, 190, 0.12)',
@@ -3211,6 +3216,8 @@ var RollViewer = (function () {
                 text: 'rgba(148, 170, 190, 0.7)',
                 font: _v('--font-data', 'monospace')
             };
+            traceCol.realGlow = _hexAlpha(traceCol.real, 0.45);
+            traceCol.predGlow = _hexAlpha(traceCol.pred, 0.35);
         }
         var dpr = window.devicePixelRatio || 1;
         var w = cv.width, h = cv.height;

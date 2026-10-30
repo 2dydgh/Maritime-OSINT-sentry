@@ -32,7 +32,7 @@
     --primary-muted: rgba(47, 111, 237, 0.12);
     --primary-glow: rgba(47, 111, 237, 0.3);
     --brand-sky: #4f86f7;         /* logo sky (light-bg) — floating primary actions, e.g. chat bubble */
-    --secondary: #94a3b8;
+    --secondary: #9dbcff;         /* 로고 윗반(어두운 배경용 Night Sky) — 바탕 없는 강조: 선·아이콘·선택된 글자·링크. 흰 글자가 올라가는 채워진 바탕은 --primary */
 
     /* ── Chart-amber CAUTION — the signature. Complementary to the navy so
        every warning reads instantly. Spend the boldness here only. ── */
