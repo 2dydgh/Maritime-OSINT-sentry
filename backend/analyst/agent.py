@@ -1,0 +1,126 @@
+"""해양 분석 에이전트 — 반응형 루프(도구 호출 → 결과 → 다음) + 근거 검사.
+
+LLM 은 사내망 OpenAI 호환 서버(기본 사내 Qwen3.6-27B). 단계 10 · 전체 90 s · 호출 하나 30 s. 대화 기억은 직전 6 턴(글만).
+최종 답의 MMSI·시각·숫자가 도구 결과에 없으면 한 번 고쳐 쓰게 하고, 그래도 남으면 그 자리에 '근거 없음'을 단다.
+"""
+import json
+import os
+import time
+from datetime import datetime, timezone
+
+import httpx
+
+from . import tools
+from .grounding import ungrounded
+from .tools import Ctx
+
+MAX_STEPS = 10
+TOTAL_S = 90
+CALL_S = 30
+HISTORY_TURNS = 6
+TOOL_RESULT_CHARS = 6000
+LLM_URL = os.getenv("ANALYST_LLM_URL", "")
+LLM_MODEL = os.getenv("ANALYST_LLM_MODEL", "Qwen/Qwen3.6-27B")
+
+SYSTEM = """당신은 해양 상황인식(MDA) 정보 분석 보조입니다. 도구로 실제 AIS 기록·실시간 선박·위성 궤도를 조회해 답합니다.
+규칙
+- 좌표를 직접 지어내지 말 것. 지명은 resolve_place, 해역은 area_around 로 구한다.
+- 숫자·MMSI·시각은 도구 결과에 있는 것만 쓴다. 주장마다 근거 결과 id 를 [r3] 처럼 단다.
+- 조우·배회·AIS 끊김은 '의심 지표'다. 불법 환적·불법 조업으로 단정하지 않는다.
+- UniTower 수색은 request_unitower_search 로 카드만 올린다(사용자가 누른다).
+- 도구가 오류를 돌려주면 이유를 읽고 인자를 고쳐 다시 시도하거나, 범위를 줄이거나, 사용자에게 묻는다.
+- 답 형식: 결론 먼저 → 의심 지표 목록(무엇·언제·어디·근거) → 한계. 한국어로 간결하게. 시각은 UTC 로 쓰고 'UTC' 를 붙인다.
+데이터 한계
+- AIS 이력은 2026-06-02, 06-10–12, 06-14–19 에만 촘촘하다(그 밖은 대부분 비어 있음). 매일 약 09–23 UTC 는 수집이 끊겨 있다.
+- 기록 간격은 배마다 대개 2분 안팎(짧게 30초). 수신 범위 밖이면 끊김으로 보인다.
+지금 시각: {now} UTC"""
+
+
+class OpenAIChat:
+    """OpenAI 호환 /chat/completions — 생각하기 모드 끔(켜면 도구 호출 없이 끝나는 것을 확인함)"""
+
+    def __init__(self, url: str = LLM_URL, model: str = LLM_MODEL, extra: dict | None = None):
+        self.url, self.model = url.rstrip("/"), model
+        self.extra = extra if extra is not None else {"chat_template_kwargs": {"enable_thinking": False}}
+
+    async def __call__(self, messages: list[dict], tool_schemas: list[dict] | None) -> dict:
+        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": 1500, **self.extra}
+        if tool_schemas:
+            body["tools"], body["tool_choice"] = tool_schemas, "auto"
+        async with httpx.AsyncClient(timeout=CALL_S) as c:
+            r = await c.post(f"{self.url}/chat/completions", json=body)
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]
+
+
+def _context_line(context: dict) -> str | None:
+    if not context:
+        return None
+    return "지금 화면 상태(참고): " + json.dumps(context, ensure_ascii=False)[:1500]
+
+
+def _partial(steps: list[dict], why: str) -> str:
+    done = ", ".join(f"{s['tool']}({'성공' if s['ok'] else '실패'})" for s in steps) or "없음"
+    return f"{why} — 지금까지 한 일: {done}"
+
+
+def _mark(text: str, bad: list[str]) -> str:
+    for b in dict.fromkeys(bad):
+        text = text.replace(b, f"{b}(근거 없음)")
+    return text
+
+
+async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = None, llm=None) -> dict:
+    ctx = ctx or Ctx(now=datetime.now(timezone.utc))
+    llm = llm or OpenAIChat()
+    t0 = time.monotonic()
+    msgs = [{"role": "system", "content": SYSTEM.format(now=ctx.now.strftime("%Y-%m-%d %H:%M"))}]
+    if (c := _context_line(context)):
+        msgs.append({"role": "system", "content": c})
+    msgs += [{"role": h["role"], "content": str(h.get("content", ""))} for h in (history or [])[-2 * HISTORY_TURNS:]
+             if h.get("role") in ("user", "assistant")]
+    msgs.append({"role": "user", "content": question})
+    steps, stats = [], {"llm_calls": 0, "tool_calls": 0, "bad_calls": 0}
+
+    async def ask(with_tools: bool):
+        stats["llm_calls"] += 1
+        return await llm(msgs, tools.openai_schemas() if with_tools else None)
+
+    text = None
+    try:
+        while text is None:
+            if len(steps) >= MAX_STEPS or time.monotonic() - t0 > TOTAL_S:
+                msgs.append({"role": "user", "content": "단계·시간 한도에 닿았습니다. 지금까지의 도구 결과만으로 정리해 답하세요."})
+                text = (await ask(False)).get("content") or _partial(steps, "단계·시간 한도")
+                break
+            m = await ask(True)
+            calls = m.get("tool_calls") or []
+            if not calls:
+                text = m.get("content") or ""
+                break
+            msgs.append({"role": "assistant", "content": m.get("content"), "tool_calls": calls})
+            for c in calls:
+                name = c["function"]["name"]
+                s0 = time.monotonic()
+                try:
+                    args = json.loads(c["function"].get("arguments") or "{}")
+                    r = await tools.call(ctx, name, args)
+                except json.JSONDecodeError:
+                    args, r = None, {"rid": None, "ok": False, "error": "인자가 JSON 이 아닙니다", "bad_args": True}
+                stats["tool_calls"] += 1
+                stats["bad_calls"] += bool(r.get("bad_args"))
+                steps.append({"tool": name, "args": args, "rid": r["rid"], "ok": r["ok"], "ms": round((time.monotonic() - s0) * 1000)})
+                msgs.append({"role": "tool", "tool_call_id": c.get("id"), "content": json.dumps(r, ensure_ascii=False)[:TOOL_RESULT_CHARS]})
+                if len(steps) >= MAX_STEPS:
+                    break
+        bad = ungrounded(text, ctx, question)
+        if bad:
+            msgs.append({"role": "assistant", "content": text})
+            msgs.append({"role": "user", "content": f"다음 값은 이번 도구 결과에 없습니다: {', '.join(bad)}. 도구 결과에 있는 값만으로 다시 쓰세요."})
+            text = (await ask(False)).get("content") or ""
+            bad = ungrounded(text, ctx, question)
+            text = _mark(text, bad)
+    except (httpx.HTTPError, KeyError, ValueError) as e:
+        text, bad = _partial(steps, f"분석 모델에 연결할 수 없음({type(e).__name__})"), []
+    stats["ms"] = round((time.monotonic() - t0) * 1000)
+    return {"text": text, "actions": ctx.actions, "cards": ctx.cards, "steps": steps, "ungrounded": bad, "stats": stats}

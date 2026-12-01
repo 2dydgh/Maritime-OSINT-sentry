@@ -52,6 +52,10 @@ class ToolError(ValueError):
     pass
 
 
+class BadArgs(ToolError):
+    """인자 형식 오류(LLM 의 잘못된 도구 호출) — 평가에서 따로 센다"""
+
+
 def tool(name, description, props, required=(), kind="read"):
     def deco(fn):
         TOOLS[name] = Tool(name, description, {"type": "object", "properties": props, "required": list(required)}, fn, kind)
@@ -70,31 +74,31 @@ _TYPES = {"number": (int, float), "integer": int, "string": str, "array": list, 
 
 def _validate(t: Tool, args: dict):
     if not isinstance(args, dict):
-        raise ToolError("인자는 객체여야 합니다")
+        raise BadArgs("인자는 객체여야 합니다")
     for k in t.parameters["required"]:
         if args.get(k) is None:
-            raise ToolError(f"필수 인자 없음: {k}")
+            raise BadArgs(f"필수 인자 없음: {k}")
     for k, v in args.items():
         spec = t.parameters["properties"].get(k)
         if spec is None:
-            raise ToolError(f"모르는 인자: {k}")
+            raise BadArgs(f"모르는 인자: {k}")
         if v is not None and not isinstance(v, _TYPES[spec["type"]]) or isinstance(v, bool) and spec["type"] != "boolean":
-            raise ToolError(f"{k} 는 {spec['type']} 이어야 합니다")
+            raise BadArgs(f"{k} 는 {spec['type']} 이어야 합니다")
         if "enum" in spec and v not in spec["enum"]:
-            raise ToolError(f"{k} 는 {spec['enum']} 중 하나")
+            raise BadArgs(f"{k} 는 {spec['enum']} 중 하나")
 
 
 def _time(s: str) -> datetime:
     try:
         t = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError as e:
-        raise ToolError(f"시각 형식 오류: {s} (ISO 8601, 예 2026-06-16T00:00Z)") from e
+        raise BadArgs(f"시각 형식 오류: {s} (ISO 8601, 예 2026-06-16T00:00Z)") from e
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)   # 시간대 없으면 UTC
 
 
 def _area(a) -> tuple[float, float, float, float]:
     if not (isinstance(a, list) and len(a) == 4 and all(isinstance(x, (int, float)) for x in a)):
-        raise ToolError("area 는 [남, 서, 북, 동] 숫자 네 개")
+        raise BadArgs("area 는 [남, 서, 북, 동] 숫자 네 개")
     return tuple(float(x) for x in a)
 
 
@@ -123,12 +127,12 @@ async def call(ctx: Ctx, name: str, args: dict) -> dict:
     t = TOOLS.get(name)
     try:
         if t is None:
-            raise ToolError(f"모르는 도구: {name}")
+            raise BadArgs(f"모르는 도구: {name}")
         _validate(t, args)
         data = await t.fn(ctx, **args)
         out = {"rid": rid, "ok": True, "data": data}
     except (ToolError, db.RangeError, db.OutOfHistory, db.HistoryUnavailable) as e:
-        out = {"rid": rid, "ok": False, "error": str(e)}
+        out = {"rid": rid, "ok": False, "error": str(e), **({"bad_args": True} if isinstance(e, BadArgs) else {})}
     except Exception as e:   # 도구 버그도 루프를 죽이지 않는다 — 결과로 보이고 평가에서 잡힌다
         out = {"rid": rid, "ok": False, "error": f"도구 내부 오류: {type(e).__name__}: {e}"}
     ctx.results[rid] = {"tool": name, "args": args, **{k: v for k, v in out.items() if k != "rid"}}
