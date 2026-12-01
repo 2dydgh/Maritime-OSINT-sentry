@@ -152,6 +152,13 @@ var ChatUI = (function () {
             }
             var reply = (data && data.text) ? data.text : '응답을 받지 못했습니다.';
             _appendMessage('assistant', reply, data && data.evidence);
+            var note = window.ChatEvidence && data && window.ChatEvidence.ungroundedNote(data.ungrounded);
+            if (note) {
+                var n = document.createElement('div');
+                n.className = 'chat-ungrounded-note';
+                n.textContent = note;
+                _messages.appendChild(n);
+            }
             _history.push({ role: 'assistant', content: reply });
             if (data && Array.isArray(data.cards)) {
                 data.cards.forEach(_renderCard);
@@ -376,7 +383,8 @@ var ChatUI = (function () {
         el.className = 'chat-msg chat-msg-' + role;
         if (role === 'assistant' && window.marked) {
             var html = window.marked.parse(window.ChatEvidence ? window.ChatEvidence.safeSource(text) : String(text || '').replace(/</g, '&lt;'));
-            el.innerHTML = window.ChatEvidence ? window.ChatEvidence.chipify(html, evidence) : html;
+            el.innerHTML = window.ChatEvidence ? window.ChatEvidence.chipify(window.ChatEvidence.sanitize(html), evidence)
+                                               : html.replace(/<img\b[^>]*>/gi, '').replace(/<a\b[^>]*>/gi, '<a>');
             // 근거 칩 → 그 도구 결과의 위치로 지도 이동
             el.addEventListener('click', function (e) {
                 var b = e.target.closest && e.target.closest('.chat-ev');

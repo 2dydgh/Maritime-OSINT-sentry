@@ -3,6 +3,7 @@
 LLM 은 사내망 OpenAI 호환 서버(기본 사내 Qwen3.6-27B). 단계 10 · 도구 20 · 전체 120 s · 호출 하나 60 s. 대화 기억은 직전 6 턴(글만).
 최종 답의 MMSI·시각·숫자가 도구 결과에 없으면 도구를 쓸 수 있는 루프로 한 번 돌려보내고, 그래도 지어낸 MMSI 가 남으면 답을 보류, 다른 값은 '근거 없음'을 단다.
 """
+import asyncio
 import json
 import os
 import re
@@ -81,8 +82,15 @@ def _locate(r: dict) -> dict | None:
 
 
 def _mark(text: str, bad: list[str]) -> str:
+    """근거 없는 값 뒤에 '(근거 없음)'. 검사기는 공백·천 단위 쉼표를 지운 꼴(87.4km·1574척)을 돌려주므로 원문 꼴(87.4 km·1,574 척)도 찾고,
+    더 긴 수의 끝('12시간' 안의 '2시간')은 건드리지 않는다"""
     for b in dict.fromkeys(bad):
-        text = text.replace(b, f"{b}(근거 없음)")
+        m = re.fullmatch(r"(\d+)(\.\d+)?(.*)", b, re.S)
+        if m:
+            pat = ",?".join(m.group(1)) + re.escape(m.group(2) or "") + r"\s*" + re.escape(m.group(3).strip())
+        else:
+            pat = re.escape(b)
+        text = re.sub(rf"(?<![\d.,])({pat})", r"\1(근거 없음)", text)
     return text
 
 
@@ -137,20 +145,23 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
                     break
 
     try:
-        text = await answer()
-        bad = ungrounded(text, ctx, question)
-        if bad:   # 한 번 더 — 도구를 쓸 수 있는 루프로 돌려보낸다(도구 없이 지어낸 답이 고쳐 쓰기만으로는 안 고쳐졌다)
-            msgs.append({"role": "assistant", "content": text})
-            msgs.append({"role": "user", "content": f"다음 값은 이번 도구 결과에 없습니다: {', '.join(bad)}. "
-                                                    "필요하면 도구를 불러 확인하고, 도구 결과에 있는 값만으로 다시 답하세요."})
+        async with asyncio.timeout(TOTAL_S):   # 차례마다 보는 것만으론 한 차례(LLM 60 s + 도구 여러 개)가 한도를 넘는다 — 전체를 묶는다
             text = await answer()
             bad = ungrounded(text, ctx, question)
+            if bad:   # 한 번 더 — 도구를 쓸 수 있는 루프로 돌려보낸다(도구 없이 지어낸 답이 고쳐 쓰기만으로는 안 고쳐졌다)
+                msgs.append({"role": "assistant", "content": text})
+                msgs.append({"role": "user", "content": f"다음 값은 이번 도구 결과에 없습니다: {', '.join(bad)}. "
+                                                        "필요하면 도구를 불러 확인하고, 도구 결과에 있는 값만으로 다시 답하세요."})
+                text = await answer()
+                bad = ungrounded(text, ctx, question)
         made_up = [b for b in bad if re.fullmatch(r"\d{9}", b)]
         if made_up:   # 지어낸 선박 번호는 표시만 해서 내보내지 않는다 — 답을 보류
             text = ("근거가 확인되지 않은 선박 번호(MMSI)가 들어간 답이라 보류합니다(번호는 보이지 않게 함). "
                     "해역·기간을 구체적으로 다시 물어봐 주세요. " + _partial(steps, "진행"))
         else:
             text = _mark(text, bad)
+    except TimeoutError:
+        text, bad = _partial(steps, f"전체 시간 한도({TOTAL_S} s)"), []
     except httpx.HTTPError as e:
         text, bad = _partial(steps, f"분석 모델에 연결할 수 없음({type(e).__name__})"), []
     except (KeyError, ValueError, TypeError) as e:

@@ -13,6 +13,7 @@ from backend.services import ais_stream, port_search, satellite_tracker
 from . import analytics, db, imagery, identity, places, satpass
 
 MAX_EVENTS = 50
+TOOL_S = 30   # 도구 하나의 상한(DB 25 s·외부 영상 검색 등)
 MAX_SHIPS = 50
 
 
@@ -25,14 +26,14 @@ class Ctx:
     cards: list[dict] = field(default_factory=list)
     actions: list[dict] = field(default_factory=list)
 
-    def live(self) -> list[dict]:
-        if self.vessels is None:
-            self.vessels = ais_stream.get_ais_vessels()
+    async def live(self) -> list[dict]:
+        if self.vessels is None:   # 30k 척 목록 만들기는 이벤트 루프 밖에서(CLAUDE.md)
+            self.vessels = await asyncio.to_thread(ais_stream.get_ais_vessels)
         return self.vessels
 
-    def satellites(self) -> list[dict]:
+    async def satellites(self) -> list[dict]:
         if self.gps is None:
-            self.gps = satellite_tracker.classified_gp()
+            self.gps = await asyncio.to_thread(satellite_tracker.classified_gp)
         return self.gps
 
 
@@ -129,8 +130,10 @@ async def call(ctx: Ctx, name: str, args: dict) -> dict:
         if t is None:
             raise BadArgs(f"모르는 도구: {name}")
         _validate(t, args)
-        data = await t.fn(ctx, **args)
+        data = await asyncio.wait_for(t.fn(ctx, **args), timeout=TOOL_S)
         out = {"rid": rid, "ok": True, "data": data}
+    except asyncio.TimeoutError:
+        out = {"rid": rid, "ok": False, "error": f"도구 시간 초과({TOOL_S} s) — 범위를 줄이거나 나중에 다시"}
     except (ToolError, db.RangeError, db.OutOfHistory, db.HistoryUnavailable) as e:
         out = {"rid": rid, "ok": False, "error": str(e), **({"bad_args": True} if isinstance(e, BadArgs) else {})}
     except Exception as e:   # 도구 버그도 루프를 죽이지 않는다 — 결과로 보이고 평가에서 잡힌다
@@ -164,7 +167,7 @@ async def _area_around(ctx, place=None, mmsi=None, lat=None, lon=None, radius_km
             raise ToolError(f"모르는 지명: {place}")
         lat, lon, radius_km = p["lat"], p["lon"], radius_km or p["radius_km"]
     elif mmsi is not None:
-        v = next((v for v in ctx.live() if v["mmsi"] == mmsi), None)
+        v = next((v for v in await ctx.live() if v["mmsi"] == mmsi), None)
         if v is None:
             raise ToolError(f"지금 떠 있지 않은 MMSI: {mmsi}")
         lat, lon = v["lat"], v["lng"]
@@ -185,7 +188,7 @@ def _in(area, lat, lon):
        "country": {"type": "string", "description": "영문 국가명(예 South Korea, China)"}, "limit": {"type": "integer"}})
 async def _search_ships(ctx, area=None, type=None, country=None, limit=20):
     a = _area(area) if area is not None else None
-    hit = [v for v in ctx.live() if (a is None or _in(a, v["lat"], v["lng"])) and (type is None or v["type"] == type)
+    hit = [v for v in await ctx.live() if (a is None or _in(a, v["lat"], v["lng"])) and (type is None or v["type"] == type)
            and (country is None or v.get("country", "").lower() == country.lower())]
     keep = ("mmsi", "name", "type", "lat", "lng", "sog", "cog", "country", "destination")
     return {"total": len(hit), "ships": [{k: v.get(k) for k in keep} for v in hit[:min(limit, MAX_SHIPS)]]}
@@ -194,7 +197,7 @@ async def _search_ships(ctx, area=None, type=None, country=None, limit=20):
 @tool("get_ship", "실시간 선박 한 척의 위치·정적 정보(선명·호출부호·IMO·목적지·길이·폭·흘수). MMSI 또는 선명",
       {"mmsi": {"type": "integer"}, "name": {"type": "string"}})
 async def _get_ship(ctx, mmsi=None, name=None):
-    v = next((v for v in ctx.live() if (mmsi is not None and v["mmsi"] == mmsi)
+    v = next((v for v in await ctx.live() if (mmsi is not None and v["mmsi"] == mmsi)
               or (name and v.get("name", "").strip().lower() == name.strip().lower())), None)
     if v is None:
         raise ToolError("지금 떠 있는 배 중에 없음 — 이력은 track_history 로")
@@ -220,7 +223,7 @@ async def _track_history(ctx, mmsi, start, end):
 async def _find_ais_gaps(ctx, area, start, end, min_gap_min=30, types=None):
     a, t0, t1 = _area(area), _time(start), _time(end)
     tr, kind = await db.fetch_tracks_typed(a, t0, t1)   # 수집 중단은 모든 배로 판단 — 선종 거르기는 그 뒤에
-    outages = analytics.feed_outages(tr)
+    outages = await asyncio.to_thread(analytics.feed_outages, tr)
     if types:
         tr = {m: p for m, p in tr.items() if kind.get(m) in types}
     evs = await asyncio.to_thread(analytics.gaps, tr, min_gap_min, outages)
@@ -253,7 +256,7 @@ async def _find_loitering(ctx, area, start, end, min_hours=2):
 @tool("check_identity", "신원 검사: MMSI 국가 코드, IMO 검증 숫자, 길이·폭과 선종, (기간을 주면) 이력의 불가능한 이동. 정적 정보는 지금 떠 있는 배만",
       {"mmsi": {"type": "integer"}, "start": _START, "end": _END}, ["mmsi"])
 async def _check_identity(ctx, mmsi, start=None, end=None):
-    v = next((v for v in ctx.live() if v["mmsi"] == mmsi), None)
+    v = next((v for v in await ctx.live() if v["mmsi"] == mmsi), None)
     pts = await db.fetch_track(str(mmsi), _time(start), _time(end)) if start and end else []
     r = identity.check_identity(v or {"mmsi": mmsi}, pts)   # 떠 있지 않으면 MMSI 형식만(+ 기간을 주면 이력의 이동)
     r["mid_country"] = identity.mid_country(mmsi)
@@ -266,7 +269,7 @@ async def _check_identity(ctx, mmsi, start=None, end=None):
        "kind": {"type": "string", "enum": ["SAR", "optical", "any"]}, "max_ground_km": {"type": "number"}}, ["lat", "lon"])
 async def _next_satellite_passes(ctx, lat, lon, hours=24, kind="any", max_ground_km=500):
     kinds = {"SAR", "optical"} if kind == "any" else {kind}
-    ps = await asyncio.to_thread(satpass.passes, ctx.satellites(), lat, lon, ctx.now, min(float(hours), 72.0), kinds, max_ground_km)
+    ps = await asyncio.to_thread(satpass.passes, await ctx.satellites(), lat, lon, ctx.now, min(float(hours), 72.0), kinds, max_ground_km)
     return {"from": ctx.now.strftime("%Y-%m-%dT%H:%MZ"), "note": satpass.NOTE, "total": len(ps), "passes": ps[:MAX_EVENTS]}
 
 
@@ -290,7 +293,7 @@ async def _show_on_map(ctx, lat, lon, label="", zoom=11):
       {"mmsi": {"type": "integer"}, "reason": {"type": "string"}}, ["mmsi"], kind="request")
 async def _request_unitower_search(ctx, mmsi, reason=""):
     dark = next((d for d in ais_stream.get_dark_vessels() if d["mmsi"] == mmsi), None) if ctx.vessels is None else None
-    v = next((v for v in ctx.live() if v["mmsi"] == mmsi), None)
+    v = next((v for v in await ctx.live() if v["mmsi"] == mmsi), None)
     if dark:
         cue = {"mmsi": mmsi, "name": dark["name"], "lat": dark["lat"], "lng": dark["lng"], "sog": dark["sog"],
                "cog": dark["cog"], "minutes_dark": min(dark["minutes_dark"], 720)}

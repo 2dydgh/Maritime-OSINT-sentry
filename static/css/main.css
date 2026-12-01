@@ -5875,6 +5875,14 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     border-bottom: 1px dashed rgba(245, 158, 11, 0.8);
     padding: 0 2px;
 }
+.chat-ungrounded-note {
+    align-self: flex-start;
+    max-width: 90%;
+    font-size: 0.68rem;
+    color: var(--text-sub, #a1a1aa);
+    border-left: 2px solid rgba(245, 158, 11, 0.8);
+    padding-left: 7px;
+}
 .chat-card {
     align-self: flex-start;
     max-width: 90%;

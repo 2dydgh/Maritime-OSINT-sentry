@@ -11,6 +11,7 @@ from .identity import haversine_km
 from .types import Point
 
 BIN_S = 600          # 조우 판정 시간 칸 10분 — 칸마다 배별 대표 위치(중앙값)
+BRIDGE_BINS = 2      # 조우 구간 안에서 이어 붙일 빈 칸 수(20분)
 MAX_SAMPLES = 200    # 항적 요약 점 수 상한
 IMPLAUSIBLE_KN = 50  # 끊긴 사이 필요 속력이 이보다 크면 '물리적으로 불가능' 표시
 LOITER_BREAK_S = 3600  # 배회 구간 안에서 이보다 긴 기록 공백이면 끊는다(모르는 시간은 머문 것으로 안 셈)
@@ -102,8 +103,8 @@ def encounters(tracks: dict[str, list[Point]], ports: list[tuple[float, float]],
     out = []
     for (a, b), ks in active.items():
         runs, cur = [], []
-        for k in sorted(ks):
-            if cur and k != cur[-1] + 1:
+        for k in sorted(ks):   # 칸 2 개까지 빈 것은 잇는다 — 한 배가 칸 하나를 놓쳐 3시간 조우가 1.5시간 둘로 쪼개져 둘 다 버려지던 것
+            if cur and k - cur[-1] > BRIDGE_BINS + 1:
                 runs.append(cur)
                 cur = []
             cur.append(k)

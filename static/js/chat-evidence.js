@@ -21,6 +21,24 @@
     return String(text || '').replace(/</g, '&lt;');
   }
 
+  // 마크다운이 만든 링크·그림 정리 — http(s) 링크만 남기고(새 창, opener 없음), 그림은 없앤다.
+  // 선명·목적지는 배가 스스로 보내는 값이라 도구 결과를 거쳐 모델 답에 '[보기](javascript:…)'·'![](추적 주소)'가 끼어들 수 있다.
+  function sanitize(html) {
+    return String(html)
+      .replace(/<img\b[^>]*>/gi, '')
+      .replace(/<a\b([^>]*)>/gi, function (_, attrs) {
+        var m = /\shref="([^"]*)"/i.exec(attrs);
+        var href = m ? m[1] : '';
+        return /^https?:\/\//i.test(href)
+          ? '<a href="' + href + '" rel="noopener noreferrer" target="_blank">'
+          : '<a>';
+      });
+  }
+
+  function ungroundedNote(list) {
+    return list && list.length ? '도구 결과에서 확인되지 않은 값: ' + list.join(', ') : '';
+  }
+
   function stepsSummary(steps, stats) {
     steps = steps || [];
     var sec = ((stats && stats.ms) || 0) / 1000;
@@ -29,7 +47,7 @@
       (fail ? ' · 실패 ' + fail : '');
   }
 
-  var api = { chipify: chipify, safeSource: safeSource, stepsSummary: stepsSummary };
+  var api = { chipify: chipify, safeSource: safeSource, sanitize: sanitize, ungroundedNote: ungroundedNote, stepsSummary: stepsSummary };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   } else {

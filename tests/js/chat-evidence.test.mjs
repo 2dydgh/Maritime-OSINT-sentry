@@ -25,3 +25,16 @@ test('safeSource escapes raw HTML from the model before markdown (no fake button
   assert.equal(E.safeSource('카드 <button>UniTower 요청</button> **굵게** > 인용'),
                '카드 &lt;button>UniTower 요청&lt;/button> **굵게** > 인용');
 });
+
+test('sanitize: only http(s) links survive, images are dropped (리뷰 1 — 프롬프트 주입 XSS)', () => {
+  const h = '<p><a href="javascript:alert(1)">x</a> <a href="https://ok.example/a">y</a> <img src="https://evil/?q=1"></p>';
+  const s = E.sanitize(h);
+  assert.doesNotMatch(s, /javascript:/);
+  assert.doesNotMatch(s, /<img/);
+  assert.match(s, /<a href="https:\/\/ok\.example\/a" rel="noopener noreferrer" target="_blank">y<\/a>/);
+});
+
+test('ungroundedNote lists values the server could not ground (리뷰 7)', () => {
+  assert.equal(E.ungroundedNote([]), '');
+  assert.equal(E.ungroundedNote(['87.4km', '1574척']), '도구 결과에서 확인되지 않은 값: 87.4km, 1574척');
+});
