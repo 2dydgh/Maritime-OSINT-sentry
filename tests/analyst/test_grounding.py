@@ -44,3 +44,17 @@ def test_thousands_separator_is_one_number():
     c = ctx_with({"total": 1574, "events": []})
     assert ungrounded("전체 1,574 건이에요", c, "") == []
     assert ungrounded("전체 1,999 건", c, "") == ["1999건"]
+
+
+def test_question_mmsi_and_tool_args_are_evidence():
+    # 평가: 질문에 사용자가 쓴 MMSI(123456789)·에이전트가 넣은 조회 기간(06-15 00:00)을 근거 없음으로 잡았다
+    c = ctx_with(GAP)
+    c.results["r1"]["args"] = {"start": "2026-06-15T00:00Z", "end": "2026-06-18T23:59Z"}
+    assert ungrounded("MMSI 123456789 는 형식이 아니에요", c, "MMSI 123456789 는 정상이야?") == []
+    assert ungrounded("기간 2026-06-15T00:00Z ~ 2026-06-18T23:59Z", c, "") == []
+
+
+def test_citation_to_missing_result_is_ungrounded():
+    # 평가: 도구를 하나도 안 부르고 [r1] 을 달아 지어낸 답
+    c = ctx_with(GAP)
+    assert ungrounded("끊김 있음 [r1]", c, "") == [] and ungrounded("끊김 있음 [r7]", c, "") == ["[r7]"]

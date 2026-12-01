@@ -1,10 +1,11 @@
 """해양 분석 에이전트 — 반응형 루프(도구 호출 → 결과 → 다음) + 근거 검사.
 
-LLM 은 사내망 OpenAI 호환 서버(기본 사내 Qwen3.6-27B). 단계 10 · 전체 90 s · 호출 하나 30 s. 대화 기억은 직전 6 턴(글만).
-최종 답의 MMSI·시각·숫자가 도구 결과에 없으면 한 번 고쳐 쓰게 하고, 그래도 남으면 그 자리에 '근거 없음'을 단다.
+LLM 은 사내망 OpenAI 호환 서버(기본 사내 Qwen3.6-27B). 단계 10 · 도구 20 · 전체 120 s · 호출 하나 60 s. 대화 기억은 직전 6 턴(글만).
+최종 답의 MMSI·시각·숫자가 도구 결과에 없으면 도구를 쓸 수 있는 루프로 한 번 돌려보내고, 그래도 지어낸 MMSI 가 남으면 답을 보류, 다른 값은 '근거 없음'을 단다.
 """
 import json
 import os
+import re
 import time
 from datetime import datetime, timezone
 
@@ -16,8 +17,8 @@ from .tools import Ctx
 
 MAX_STEPS = 10        # 도구를 부르는 LLM 차례 수(한 차례에 여러 도구를 함께 불러도 한 단계)
 MAX_TOOL_CALLS = 20   # 도구 호출 총수
-TOTAL_S = 90
-CALL_S = 30
+TOTAL_S = 120   # 평가: 27B 응답 95% 53 s, 30 s 호출 한도에서 시간 초과 5/105
+CALL_S = 60
 HISTORY_TURNS = 6
 TOOL_RESULT_CHARS = 6000
 LLM_URL = os.getenv("ANALYST_LLM_URL", "")
@@ -104,20 +105,20 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
         stats["llm_calls"] += 1
         return await llm(msgs, tools.openai_schemas() if with_tools else None)
 
-    text = None
-    try:
-        rounds = 0
-        while text is None:
+    rounds = 0
+
+    async def answer() -> str:
+        """도구 차례를 돌려 최종 글을 얻는다(차례·호출 수는 다시 물을 때도 이어서 센다)"""
+        nonlocal rounds
+        while True:
             if rounds >= MAX_STEPS or len(steps) >= MAX_TOOL_CALLS or time.monotonic() - t0 > TOTAL_S:
                 msgs.append({"role": "user", "content": "단계·시간 한도에 닿았습니다. 지금까지의 도구 결과만으로 정리해 답하세요. "
                                                         "부르지 못한 도구(예: 요청 카드)는 했다고 말하지 말고 '하지 못함'으로 적으세요."})
-                text = (await ask(False)).get("content") or _partial(steps, "단계·시간 한도")
-                break
+                return (await ask(False)).get("content") or _partial(steps, "단계·시간 한도")
             m = await ask(True)
             calls = m.get("tool_calls") or []
             if not calls:
-                text = m.get("content") or ""
-                break
+                return m.get("content") or ""
             msgs.append({"role": "assistant", "content": m.get("content"), "tool_calls": calls})
             rounds += 1
             for c in calls:
@@ -134,15 +135,26 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
                 msgs.append({"role": "tool", "tool_call_id": c.get("id"), "content": json.dumps(r, ensure_ascii=False)[:TOOL_RESULT_CHARS]})
                 if len(steps) >= MAX_TOOL_CALLS:
                     break
+
+    try:
+        text = await answer()
         bad = ungrounded(text, ctx, question)
-        if bad:
+        if bad:   # 한 번 더 — 도구를 쓸 수 있는 루프로 돌려보낸다(도구 없이 지어낸 답이 고쳐 쓰기만으로는 안 고쳐졌다)
             msgs.append({"role": "assistant", "content": text})
-            msgs.append({"role": "user", "content": f"다음 값은 이번 도구 결과에 없습니다: {', '.join(bad)}. 도구 결과에 있는 값만으로 다시 쓰세요."})
-            text = (await ask(False)).get("content") or ""
+            msgs.append({"role": "user", "content": f"다음 값은 이번 도구 결과에 없습니다: {', '.join(bad)}. "
+                                                    "필요하면 도구를 불러 확인하고, 도구 결과에 있는 값만으로 다시 답하세요."})
+            text = await answer()
             bad = ungrounded(text, ctx, question)
+        made_up = [b for b in bad if re.fullmatch(r"\d{9}", b)]
+        if made_up:   # 지어낸 선박 번호는 표시만 해서 내보내지 않는다 — 답을 보류
+            text = ("근거가 확인되지 않은 선박 번호(MMSI)가 들어간 답이라 보류합니다(번호는 보이지 않게 함). "
+                    "해역·기간을 구체적으로 다시 물어봐 주세요. " + _partial(steps, "진행"))
+        else:
             text = _mark(text, bad)
-    except (httpx.HTTPError, KeyError, ValueError) as e:
+    except httpx.HTTPError as e:
         text, bad = _partial(steps, f"분석 모델에 연결할 수 없음({type(e).__name__})"), []
+    except (KeyError, ValueError, TypeError) as e:
+        text, bad = _partial(steps, f"분석 모델 응답 오류({type(e).__name__})"), []
     stats["ms"] = round((time.monotonic() - t0) * 1000)
     evidence = {rid: loc for rid, r in ctx.results.items() if (loc := _locate(r))}
     return {"text": text, "actions": ctx.actions, "cards": ctx.cards, "steps": steps, "ungrounded": bad,

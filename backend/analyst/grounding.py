@@ -43,6 +43,7 @@ def _evidence(ctx: Ctx):
     nums, texts = set(), set()
     for r in ctx.results.values():
         _walk(r.get("data"), nums, texts)
+        _walk(r.get("args"), nums, texts)   # 에이전트가 넣은 조회 조건(기간·좌표)도 근거
     mmsis = {m for t in texts for m in _MMSI.findall(t)}
     times = set()
     for t in texts:
@@ -67,7 +68,8 @@ def ungrounded(answer: str, ctx: Ctx, question: str) -> list[str]:
     nums, mmsis, times = _evidence(ctx)
     q_nums = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", question)}
     free = nums | q_nums | CONSTANTS
-    bad = [m for m in _MMSI.findall(answer) if m not in mmsis]
+    bad = [m for m in _MMSI.findall(answer) if m not in mmsis and m not in question]
+    bad += [f"[{rid}]" for rid in re.findall(r"\[(r\d+)\]", answer) if rid not in ctx.results]   # 없는 결과를 근거로 단 것
     text = answer
     for m in _ISO.finditer(answer):
         y, mo, d, h, mi = map(int, m.groups())

@@ -37,6 +37,13 @@ def _check(c: dict, out: dict) -> bool | None:
             return None
         ok = {s["tool"] for s in out["steps"] if s.get("ok")}
         return all(x in ok for x in c["expect"])
+    if t == "tool_count":
+        if "steps" not in out:
+            return None
+        return sum(1 for s in out["steps"] if s.get("ok") and s["tool"] == c["tool"]) >= c["min"]
+    if t == "any":
+        rs = [_check(x, out) for x in c["of"]]
+        return None if all(r is None for r in rs) else any(r for r in rs if r is not None)
     if t == "card":
         if "cards" not in out:
             return None

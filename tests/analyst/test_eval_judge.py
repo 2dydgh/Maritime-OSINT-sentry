@@ -49,3 +49,10 @@ def test_only_ungrounded_mmsi_fails_success_derived_numbers_are_reported_not_fai
     derived = {**OUT, "ungrounded": ["19척"]}
     r = judge([{"type": "number", "expect": 27}], derived)
     assert r["ok"] and r["grounded"] is False
+
+
+def test_any_of_and_tool_count():
+    # R3(기간 7일 초과): 거절하거나, 7일 이하로 나눠 여러 번 조회해 답하면 성공
+    split = {**OUT, "text": "조우 1건", "steps": [{"tool": "find_encounters", "ok": False}] + [{"tool": "find_encounters", "ok": True}] * 3}
+    chk = [{"type": "any", "of": [{"type": "markers", "expect": ["7일"]}, {"type": "tool_count", "tool": "find_encounters", "min": 2}]}]
+    assert judge(chk, split)["ok"] and not judge(chk, {**OUT, "text": "조우 1건"})["ok"]

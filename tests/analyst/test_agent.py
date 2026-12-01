@@ -67,7 +67,7 @@ async def test_step_cap_10():
 async def test_ungrounded_triggers_one_rewrite_then_marks():
     llm = FakeLLM([say("의심 선박 440999999"), say("다시 봐도 440999999")])
     r = await agent.run("수상한 배", [], {}, ctx=ctx(), llm=llm)
-    assert r["ungrounded"] == ["440999999"] and "근거 없음" in r["text"] and r["stats"]["llm_calls"] == 2
+    assert r["ungrounded"] == ["440999999"] and "보류" in r["text"] and r["stats"]["llm_calls"] == 2   # 지어낸 MMSI → 보류
     llm = FakeLLM([say("의심 선박 440999999"), say("도구 결과에 의심 선박이 없어요")])
     r = await agent.run("수상한 배", [], {}, ctx=ctx(), llm=llm)
     assert r["ungrounded"] == [] and r["text"] == "도구 결과에 의심 선박이 없어요"
@@ -131,3 +131,25 @@ async def test_total_tool_calls_capped():
     llm = FakeLLM([batch] * 3 + [say("정리")])   # 8+8+4 에서 20 회 한도
     r = await agent.run("q", [], {}, ctx=ctx(), llm=llm)
     assert len(r["steps"]) == agent.MAX_TOOL_CALLS and r["text"] == "정리"
+
+
+@pytest.mark.asyncio
+async def test_fabricated_answer_goes_back_to_tools_then_grounds():
+    # 평가(27B X1·X2): 도구 없이 MMSI 를 지어냄 → 고쳐 쓰기도 지어냄. 이제 도구를 쓸 수 있는 루프로 돌려보낸다
+    llm = FakeLLM([say("의심 선박 440999999"), tc("resolve_place", {"name": "부산"}, 1), say("부산 앞바다예요 [r1]")])
+    r = await agent.run("부산 의심 선박", [], {}, ctx=ctx(), llm=llm)
+    assert r["ungrounded"] == [] and r["text"] == "부산 앞바다예요 [r1]" and [s["tool"] for s in r["steps"]] == ["resolve_place"]
+
+
+@pytest.mark.asyncio
+async def test_answer_still_inventing_mmsi_is_withheld():
+    llm = FakeLLM([say("의심 선박 440999999"), say("다시 봐도 440999999")])
+    r = await agent.run("수상한 배", [], {}, ctx=ctx(), llm=llm)
+    assert "440999999" not in r["text"] and "보류" in r["text"] and r["ungrounded"] == ["440999999"]
+
+
+@pytest.mark.asyncio
+async def test_bad_model_response_is_not_called_connection_failure():
+    llm = FakeLLM([ValueError("bad json")])
+    r = await agent.run("q", [], {}, ctx=ctx(), llm=llm)
+    assert "응답 오류" in r["text"] and "연결할 수 없음" not in r["text"]
