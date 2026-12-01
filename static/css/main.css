@@ -5843,6 +5843,65 @@ input[type="range"]#routeSpeedSlider::-moz-range-thumb {
     border-color: var(--primary);
 }
 
+/* 분석 에이전트 — 단계 기록(접힘), 근거 칩, 근거 없는 값, 요청 카드 */
+.chat-steps {
+    align-self: flex-start;
+    max-width: 90%;
+    font-family: var(--font-body);
+    font-size: 0.7rem;
+    color: var(--text-sub, #a1a1aa);
+}
+.chat-steps summary { cursor: pointer; list-style: none; }
+.chat-steps summary::before { content: '▸ '; }
+.chat-steps[open] summary::before { content: '▾ '; }
+.chat-steps ol { margin: 4px 0 0; padding-left: 18px; }
+.chat-steps .chat-step-fail { color: var(--text-main, #f4f4f5); text-decoration: underline dotted; }
+.chat-ev {
+    font: 600 0.62rem/1 var(--font-mono, ui-monospace, monospace);
+    color: var(--primary, #2f6fed);
+    background: rgba(47, 111, 237, 0.1);
+    border: 1px solid rgba(47, 111, 237, 0.35);
+    border-radius: 4px;
+    padding: 2px 4px;
+    margin: 0 1px;
+    cursor: pointer;
+    vertical-align: 1px;
+}
+.chat-ev:hover, .chat-ev:focus-visible { background: rgba(47, 111, 237, 0.22); outline: none; }
+.chat-ev-plain { font: 0.62rem var(--font-mono, ui-monospace, monospace); color: var(--text-sub, #a1a1aa); }
+.chat-ungrounded {
+    background: rgba(245, 158, 11, 0.16);
+    color: inherit;
+    border-bottom: 1px dashed rgba(245, 158, 11, 0.8);
+    padding: 0 2px;
+}
+.chat-card {
+    align-self: flex-start;
+    max-width: 90%;
+    border: 1px solid rgba(47, 111, 237, 0.35);
+    border-left: 2px solid var(--primary, #2f6fed);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-family: var(--font-body);
+    font-size: 0.74rem;
+    color: var(--text-main, #f4f4f5);
+}
+.chat-card.is-dismissed { opacity: 0.55; }
+.chat-card-title { font-weight: 600; }
+.chat-card-reason, .chat-card-note { color: var(--text-sub, #a1a1aa); margin-top: 3px; }
+.chat-card-actions { display: flex; gap: 6px; margin-top: 7px; }
+.chat-card-actions button {
+    font: 600 0.7rem var(--font-body);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: transparent;
+    color: var(--text-main, #f4f4f5);
+}
+.chat-card-actions .chat-card-send { background: var(--primary, #2f6fed); border-color: var(--primary, #2f6fed); color: #fff; }
+.chat-card-actions button:disabled { opacity: 0.5; cursor: default; }
+
 /* Agent execution plan — checklist card shown above the answer on multi-step turns */
 .chat-plan {
     align-self: flex-start;

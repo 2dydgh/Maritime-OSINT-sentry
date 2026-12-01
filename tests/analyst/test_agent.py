@@ -59,7 +59,7 @@ async def test_bad_args_fed_back_and_counted():
 async def test_step_cap_10():
     llm = FakeLLM([tc("resolve_place", {"name": "부산"}, i) for i in range(10)] + [say("여기까지 정리")])
     r = await agent.run("계속", [], {}, ctx=ctx(), llm=llm)
-    assert len(r["steps"]) == agent.MAX_STEPS == 10 and r["text"] == "여기까지 정리"
+    assert len(r["steps"]) == agent.MAX_STEPS == 10 and r["text"] == "여기까지 정리"   # 한 번에 하나씩 부르면 단계 = 호출
     assert llm.calls[-1][1] is None                     # 마지막 정리 호출엔 도구를 안 준다
 
 
@@ -87,3 +87,47 @@ async def test_history_is_last_6_turns_text_only():
     await agent.run("q", hist, {}, ctx=ctx(), llm=llm)
     msgs = llm.calls[0][0]
     assert [m["content"] for m in msgs if m["role"] in ("user", "assistant")][:-1] == [f"m{i}" for i in range(8, 20)]
+
+
+@pytest.mark.asyncio
+async def test_evidence_locates_results_for_map_chips():
+    llm = FakeLLM([tc("resolve_place", {"name": "부산"}, 1), say("부산 [r1]")])
+    r = await agent.run("부산", [], {}, ctx=ctx(), llm=llm)
+    assert r["evidence"]["r1"]["lat"] == pytest.approx(35.05) and r["evidence"]["r1"]["label"]
+
+
+@pytest.mark.asyncio
+async def test_single_leading_system_message_even_with_screen_context():
+    # Qwen 채팅 틀은 system 이 맨 앞 하나만 허용 — 화면 문맥을 둘째 system 으로 넣었다가 실서버가 400(System message must be at the beginning)
+    llm = FakeLLM([say("ok")])
+    await agent.run("q", [{"role": "user", "content": "a"}, {"role": "system", "content": "x"}], {"hazard_zones_active": True},
+                    ctx=ctx(), llm=llm)
+    roles = [m["role"] for m in llm.calls[0][0]]
+    assert roles.count("system") == 1 and roles[0] == "system" and "hazard_zones_active" in llm.calls[0][0][0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_question_echoed_in_history_is_not_sent_twice():
+    # chat.js 는 보내기 전에 질문을 history 에 넣는다
+    llm = FakeLLM([say("ok")])
+    await agent.run("부산 조우", [{"role": "user", "content": "부산 조우"}], {}, ctx=ctx(), llm=llm)
+    assert [m["content"] for m in llm.calls[0][0] if m["role"] == "user"] == ["부산 조우"]
+
+
+@pytest.mark.asyncio
+async def test_parallel_calls_in_one_turn_count_as_one_step():
+    # 실화면: get_ship·check_identity 를 셋씩 한 번에 불러 단계 10 을 다 쓰고, 요청 카드를 못 만든 채 '만들었다'고 답했다
+    batch = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": f"b{i}", "type": "function", "function": {"name": "resolve_place", "arguments": '{"name": "부산"}'}} for i in range(3)]}
+    llm = FakeLLM([batch, batch, batch, batch, say("끝")])
+    r = await agent.run("q", [], {}, ctx=ctx(), llm=llm)
+    assert len(r["steps"]) == 12 and r["text"] == "끝" and r["stats"]["llm_calls"] == 5
+
+
+@pytest.mark.asyncio
+async def test_total_tool_calls_capped():
+    batch = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": f"b{i}", "type": "function", "function": {"name": "resolve_place", "arguments": '{"name": "부산"}'}} for i in range(8)]}
+    llm = FakeLLM([batch] * 3 + [say("정리")])   # 8+8+4 에서 20 회 한도
+    r = await agent.run("q", [], {}, ctx=ctx(), llm=llm)
+    assert len(r["steps"]) == agent.MAX_TOOL_CALLS and r["text"] == "정리"

@@ -14,7 +14,8 @@ from . import tools
 from .grounding import ungrounded
 from .tools import Ctx
 
-MAX_STEPS = 10
+MAX_STEPS = 10        # 도구를 부르는 LLM 차례 수(한 차례에 여러 도구를 함께 불러도 한 단계)
+MAX_TOOL_CALLS = 20   # 도구 호출 총수
 TOTAL_S = 90
 CALL_S = 30
 HISTORY_TURNS = 6
@@ -27,7 +28,9 @@ SYSTEM = """당신은 해양 상황인식(MDA) 정보 분석 보조입니다. �
 - 좌표를 직접 지어내지 말 것. 지명은 resolve_place, 해역은 area_around 로 구한다.
 - 숫자·MMSI·시각은 도구 결과에 있는 것만 쓴다. 주장마다 근거 결과 id 를 [r3] 처럼 단다.
 - 조우·배회·AIS 끊김은 '의심 지표'다. 불법 환적·불법 조업으로 단정하지 않는다.
-- UniTower 수색은 request_unitower_search 로 카드만 올린다(사용자가 누른다).
+- UniTower 수색은 request_unitower_search 를 불러야 카드가 생긴다(사용자가 누른다). 부르지 않았으면 만들었다고 말하지 않는다.
+- 답은 마크다운 글만. HTML·버튼을 쓰지 않는다(화면에 그대로 보이지 않는다).
+- 같은 정보를 여러 배에 대해 볼 땐 한 차례에 도구를 함께 부른다. 지금 떠 있지 않은 배는 get_ship 대신 track_history 로.
 - 도구가 오류를 돌려주면 이유를 읽고 인자를 고쳐 다시 시도하거나, 범위를 줄이거나, 사용자에게 묻는다.
 - 답 형식: 결론 먼저 → 의심 지표 목록(무엇·언제·어디·근거) → 한계. 한국어로 간결하게. 시각은 UTC 로 쓰고 'UTC' 를 붙인다.
 데이터 한계
@@ -64,6 +67,18 @@ def _partial(steps: list[dict], why: str) -> str:
     return f"{why} — 지금까지 한 일: {done}"
 
 
+def _locate(r: dict) -> dict | None:
+    """근거 칩을 눌렀을 때 지도로 갈 곳 — 결과의 첫 위치"""
+    d = r.get("data") if r.get("ok") else None
+    if not isinstance(d, dict):
+        return None
+    for x in [d, *(d.get("events") or []), *(d.get("ships") or []), *(d.get("passes") or [])]:
+        lat, lon = x.get("lat", x.get("lost_lat")), x.get("lon", x.get("lng", x.get("lost_lon")))
+        if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
+            return {"lat": lat, "lon": lon, "label": str(x.get("name") or x.get("mmsi") or x.get("a") or r["tool"])}
+    return None
+
+
 def _mark(text: str, bad: list[str]) -> str:
     for b in dict.fromkeys(bad):
         text = text.replace(b, f"{b}(근거 없음)")
@@ -74,11 +89,14 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
     ctx = ctx or Ctx(now=datetime.now(timezone.utc))
     llm = llm or OpenAIChat()
     t0 = time.monotonic()
-    msgs = [{"role": "system", "content": SYSTEM.format(now=ctx.now.strftime("%Y-%m-%d %H:%M"))}]
-    if (c := _context_line(context)):
-        msgs.append({"role": "system", "content": c})
-    msgs += [{"role": h["role"], "content": str(h.get("content", ""))} for h in (history or [])[-2 * HISTORY_TURNS:]
-             if h.get("role") in ("user", "assistant")]
+    sys_text = SYSTEM.format(now=ctx.now.strftime("%Y-%m-%d %H:%M"))
+    if (c := _context_line(context)):   # system 은 맨 앞 하나만(Qwen 채팅 틀) — 화면 문맥도 여기에
+        sys_text += "\n" + c
+    msgs = [{"role": "system", "content": sys_text}]
+    hist = [h for h in (history or []) if h.get("role") in ("user", "assistant")]
+    if hist and hist[-1]["role"] == "user" and str(hist[-1].get("content")) == question:   # 화면이 질문을 history 에도 넣어 보낸다
+        hist = hist[:-1]
+    msgs += [{"role": h["role"], "content": str(h.get("content", ""))} for h in hist[-2 * HISTORY_TURNS:]]
     msgs.append({"role": "user", "content": question})
     steps, stats = [], {"llm_calls": 0, "tool_calls": 0, "bad_calls": 0}
 
@@ -88,9 +106,11 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
 
     text = None
     try:
+        rounds = 0
         while text is None:
-            if len(steps) >= MAX_STEPS or time.monotonic() - t0 > TOTAL_S:
-                msgs.append({"role": "user", "content": "단계·시간 한도에 닿았습니다. 지금까지의 도구 결과만으로 정리해 답하세요."})
+            if rounds >= MAX_STEPS or len(steps) >= MAX_TOOL_CALLS or time.monotonic() - t0 > TOTAL_S:
+                msgs.append({"role": "user", "content": "단계·시간 한도에 닿았습니다. 지금까지의 도구 결과만으로 정리해 답하세요. "
+                                                        "부르지 못한 도구(예: 요청 카드)는 했다고 말하지 말고 '하지 못함'으로 적으세요."})
                 text = (await ask(False)).get("content") or _partial(steps, "단계·시간 한도")
                 break
             m = await ask(True)
@@ -99,6 +119,7 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
                 text = m.get("content") or ""
                 break
             msgs.append({"role": "assistant", "content": m.get("content"), "tool_calls": calls})
+            rounds += 1
             for c in calls:
                 name = c["function"]["name"]
                 s0 = time.monotonic()
@@ -111,7 +132,7 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
                 stats["bad_calls"] += bool(r.get("bad_args"))
                 steps.append({"tool": name, "args": args, "rid": r["rid"], "ok": r["ok"], "ms": round((time.monotonic() - s0) * 1000)})
                 msgs.append({"role": "tool", "tool_call_id": c.get("id"), "content": json.dumps(r, ensure_ascii=False)[:TOOL_RESULT_CHARS]})
-                if len(steps) >= MAX_STEPS:
+                if len(steps) >= MAX_TOOL_CALLS:
                     break
         bad = ungrounded(text, ctx, question)
         if bad:
@@ -123,4 +144,6 @@ async def run(question: str, history: list, context: dict, *, ctx: Ctx | None = 
     except (httpx.HTTPError, KeyError, ValueError) as e:
         text, bad = _partial(steps, f"분석 모델에 연결할 수 없음({type(e).__name__})"), []
     stats["ms"] = round((time.monotonic() - t0) * 1000)
-    return {"text": text, "actions": ctx.actions, "cards": ctx.cards, "steps": steps, "ungrounded": bad, "stats": stats}
+    evidence = {rid: loc for rid, r in ctx.results.items() if (loc := _locate(r))}
+    return {"text": text, "actions": ctx.actions, "cards": ctx.cards, "steps": steps, "ungrounded": bad,
+            "evidence": evidence, "stats": stats}
