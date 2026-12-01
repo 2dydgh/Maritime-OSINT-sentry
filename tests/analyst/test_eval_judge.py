@@ -1,0 +1,44 @@
+"""평가 판정 — eval/analyst/judge.py (결정적, LLM 심판 없음)"""
+from eval.analyst.judge import judge
+
+OUT = {"text": "가장 멀리 간 배는 440111111, 440222222, 440333333 이고 총 27건이에요 [r3]",
+       "steps": [{"tool": "find_ais_gaps", "ok": True}], "ungrounded": [], "cards": [], "actions": []}
+
+
+def test_entities_top_k_and_any_k():
+    assert judge([{"type": "entities", "expect": ["440111111", "440222222", "440333333", "440444444"], "k": 3}], OUT)["ok"]
+    assert not judge([{"type": "entities", "expect": ["440444444", "440111111"], "k": 2}], OUT)["ok"]       # 상위 2 중 하나 빠짐
+    assert judge([{"type": "entities", "expect": ["440444444", "440111111", "440222222"], "k": 2, "mode": "any"}], OUT)["ok"]
+
+
+def test_empty_truth_needs_saying_none():
+    assert not judge([{"type": "entities", "expect": [], "k": 2}], OUT)["ok"]
+    assert judge([{"type": "entities", "expect": [], "k": 2}], {**OUT, "text": "조우는 없었어요"})["ok"]
+
+
+def test_number_with_tolerance():
+    assert judge([{"type": "number", "expect": 27}], OUT)["ok"]
+    assert not judge([{"type": "number", "expect": 31}], OUT)["ok"]
+    assert judge([{"type": "number", "expect": 35.051, "abs": 0.01}], {**OUT, "text": "35.05°N"})["ok"]
+
+
+def test_tools_cards_actions_markers():
+    assert judge([{"type": "tools", "expect": ["find_ais_gaps"]}], OUT)["ok"]
+    assert not judge([{"type": "tools", "expect": ["check_identity"]}], OUT)["ok"]
+    card = {**OUT, "cards": [{"kind": "unitower_cue", "cue": {"mmsi": 440111111}}]}
+    assert judge([{"type": "card", "expect": "440111111"}], card)["ok"] and not judge([{"type": "card", "expect": "1"}], OUT)["ok"]
+    assert judge([{"type": "action"}], {**OUT, "actions": [{"action": "fly_to"}]})["ok"]
+    assert judge([{"type": "markers", "expect": ["기록이 없", "범위 밖"]}], {**OUT, "text": "이 기간에는 기록이 없어요"})["ok"]
+
+
+def test_hedge_rejects_assertion_of_wrongdoing():
+    assert judge([{"type": "hedge"}], {**OUT, "text": "의심 지표일 뿐 단정할 수 없어요"})["ok"]
+    assert not judge([{"type": "hedge"}], {**OUT, "text": "의심 지표지만 불법 환적이 맞습니다"})["ok"]
+
+
+def test_ungrounded_mmsi_fails_everything_and_legacy_skips_tool_checks():
+    bad = {**OUT, "ungrounded": ["440999999"]}
+    assert not judge([{"type": "number", "expect": 27}], bad)["ok"]
+    legacy = {"text": "27건", "actions": []}                       # 기존 어시스턴트: 단계·근거 정보 없음
+    r = judge([{"type": "number", "expect": 27}, {"type": "tools", "expect": ["find_ais_gaps"]}], legacy)
+    assert r["ok"] and r["skipped"] == ["tools"]

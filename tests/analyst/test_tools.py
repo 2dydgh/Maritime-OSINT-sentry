@@ -113,3 +113,9 @@ async def test_show_on_map_emits_fly_to():
     c = ctx()
     r = await call(c, "show_on_map", {"lat": 35.05, "lon": 129.1, "label": "조우 지점"})
     assert r["ok"] and c.actions == [{"action": "fly_to", "lat": 35.05, "lon": 129.1, "zoom": 11, "label": "조우 지점"}]
+
+
+@pytest.mark.asyncio
+async def test_check_identity_checks_mmsi_format_even_when_not_live():
+    r = await call(ctx(), "check_identity", {"mmsi": 123456789})
+    assert r["ok"] and [f["code"] for f in r["data"]["flags"]] == ["mid"] and r["data"]["live"] is False

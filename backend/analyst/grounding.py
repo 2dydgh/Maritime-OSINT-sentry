@@ -59,7 +59,11 @@ def _time_ok(t: datetime, times: set) -> bool:
     return any(abs((t - e).total_seconds()) <= 60 or abs((t - KST - e).total_seconds()) <= 60 for e in times)
 
 
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+
+
 def ungrounded(answer: str, ctx: Ctx, question: str) -> list[str]:
+    answer = _THOUSANDS.sub("", answer)   # 1,574 → 1574
     nums, mmsis, times = _evidence(ctx)
     q_nums = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", question)}
     free = nums | q_nums | CONSTANTS

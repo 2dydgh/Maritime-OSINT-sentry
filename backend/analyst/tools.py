@@ -255,9 +255,7 @@ async def _find_loitering(ctx, area, start, end, min_hours=2):
 async def _check_identity(ctx, mmsi, start=None, end=None):
     v = next((v for v in ctx.live() if v["mmsi"] == mmsi), None)
     pts = await db.fetch_track(str(mmsi), _time(start), _time(end)) if start and end else []
-    r = identity.check_identity(v or {"mmsi": mmsi}, pts) if v or pts else None
-    if r is None:
-        raise ToolError("지금 떠 있지 않아 정적 정보가 없음 — start·end 를 주면 이력의 이동만 검사")
+    r = identity.check_identity(v or {"mmsi": mmsi}, pts)   # 떠 있지 않으면 MMSI 형식만(+ 기간을 주면 이력의 이동)
     r["mid_country"] = identity.mid_country(mmsi)
     r["live"] = v is not None
     return r

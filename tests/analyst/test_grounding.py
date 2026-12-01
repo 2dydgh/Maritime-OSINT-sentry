@@ -37,3 +37,10 @@ def test_grounding_times_utc_or_kst():
 def test_grounding_question_numbers_and_constants():
     c = ctx_with(GAP)
     assert ungrounded("지난 3일, 500 m 안에서 2노트 미만으로 1건", c, "부산 앞바다 지난 3일") == []
+
+
+def test_thousands_separator_is_one_number():
+    # 평가 스모크: "1,574 건" 을 "574건" 으로 읽어 근거 없음으로 잘못 잡았다
+    c = ctx_with({"total": 1574, "events": []})
+    assert ungrounded("전체 1,574 건이에요", c, "") == []
+    assert ungrounded("전체 1,999 건", c, "") == ["1999건"]
