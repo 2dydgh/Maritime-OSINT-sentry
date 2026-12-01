@@ -58,3 +58,10 @@ def test_citation_to_missing_result_is_ungrounded():
     # 평가: 도구를 하나도 안 부르고 [r1] 을 달아 지어낸 답
     c = ctx_with(GAP)
     assert ungrounded("끊김 있음 [r1]", c, "") == [] and ungrounded("끊김 있음 [r7]", c, "") == ["[r7]"]
+
+
+def test_impossible_clock_time_in_args_or_answer_does_not_crash():
+    # 2차 평가(9B): 모델이 인자로 '2026-06-17T24:00Z' 를 썼고, 인자를 근거에 넣은 뒤 datetime(hour=24) 에서 죽었다
+    c = ctx_with(GAP)
+    c.results["r1"]["args"] = {"end": "2026-06-17T24:00Z"}
+    assert ungrounded("끝 2026-06-17 24:00", c, "") == ["2026-06-17 24:00"]

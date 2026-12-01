@@ -48,8 +48,17 @@ def _evidence(ctx: Ctx):
     times = set()
     for t in texts:
         for y, mo, d, h, mi in _ISO.findall(t):
-            times.add(datetime(int(y), int(mo), int(d), int(h), int(mi), tzinfo=timezone.utc))
+            if (dt := _dt(int(y), int(mo), int(d), int(h), int(mi))):
+                times.add(dt)
     return nums, mmsis, times
+
+
+def _dt(y, mo, d, h, mi) -> datetime | None:
+    """없는 시각(24:00, 2월 30일 등)은 None — 근거로 쓰지 않고, 답에 있으면 근거 없음"""
+    try:
+        return datetime(y, mo, d, h, mi, tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def _close(v: float, nums: set) -> bool:
@@ -72,17 +81,14 @@ def ungrounded(answer: str, ctx: Ctx, question: str) -> list[str]:
     bad += [f"[{rid}]" for rid in re.findall(r"\[(r\d+)\]", answer) if rid not in ctx.results]   # 없는 결과를 근거로 단 것
     text = answer
     for m in _ISO.finditer(answer):
-        y, mo, d, h, mi = map(int, m.groups())
-        if not _time_ok(datetime(y, mo, d, h, mi, tzinfo=timezone.utc), times):
+        dt = _dt(*map(int, m.groups()))
+        if dt is None or not _time_ok(dt, times):
             bad.append(m.group(0))
     text = _ISO.sub(" ", text)
     year = min(times).year if times else ctx.now.year
     for m in _KO_TIME.finditer(text):
-        mo, d, h, mi = map(int, m.groups())
-        try:
-            if not _time_ok(datetime(year, mo, d, h, mi, tzinfo=timezone.utc), times):
-                bad.append(m.group(0))
-        except ValueError:
+        dt = _dt(year, *map(int, m.groups()))
+        if dt is None or not _time_ok(dt, times):
             bad.append(m.group(0))
     text = _KO_TIME.sub(" ", text)
     for m in _HM.finditer(text):   # "3시간 12분" → 192 분
