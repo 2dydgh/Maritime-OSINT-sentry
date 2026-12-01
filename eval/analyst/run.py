@@ -96,14 +96,15 @@ def _pct(xs, p):
 def report() -> str:
     rows = {c: [json.loads(x) for x in (truth.VAR / f"{c}.jsonl").read_text().splitlines()]
             for c in ("27b", "9b", "legacy") if (truth.VAR / f"{c}.jsonl").exists()}
-    lines = ["| 설정 | 묶음 | 실행 | 성공률 | 근거 없는 MMSI 가 있는 답 | 잘못된 도구 호출(평균) | 도구 호출(평균) | 시간 중앙값 / 95% |",
+    lines = ["| 설정 | 묶음 | 실행 | 성공률 | 근거 없는 MMSI / 근거 없는 값이 있는 답 | 잘못된 도구 호출(평균) | 도구 호출(평균) | 시간 중앙값 / 95% |",
              "|---|---|---|---|---|---|---|---|"]
     for c, rs in rows.items():
         for label, sub in (("전체", rs), ("공통", [r for r in rs if r["common"]])):
             if not sub:
                 continue
             ok = sum(r["ok"] for r in sub) / len(sub)
-            ungr = (f"{sum(bool(r['ungrounded']) for r in sub) / len(sub):.0%}" if c != "legacy" else "측정 안 됨")
+            ungr = (f"{sum(not r['mmsi_ok'] for r in sub) / len(sub):.0%} / {sum(not r['grounded'] for r in sub) / len(sub):.0%}"
+                    if c != "legacy" else "측정 안 됨")
             bad = statistics.mean(r["stats"].get("bad_calls", 0) for r in sub) if c != "legacy" else None
             calls = statistics.mean(r["stats"].get("tool_calls", 0) for r in sub) if c != "legacy" else None
             ms = [r["stats"].get("ms") for r in sub if r["stats"].get("ms")]

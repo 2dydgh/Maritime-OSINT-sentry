@@ -42,3 +42,10 @@ def test_ungrounded_mmsi_fails_everything_and_legacy_skips_tool_checks():
     legacy = {"text": "27건", "actions": []}                       # 기존 어시스턴트: 단계·근거 정보 없음
     r = judge([{"type": "number", "expect": 27}, {"type": "tools", "expect": ["find_ais_gaps"]}], legacy)
     assert r["ok"] and r["skipped"] == ["tools"]
+
+
+def test_only_ungrounded_mmsi_fails_success_derived_numbers_are_reported_not_failed():
+    # 설계: 성공 = 기대 항목 + '근거 없는 MMSI 0'. 모델이 직접 센 값(국적별 척수 등)은 근거 없음으로 잡히지만 실패 사유는 아니다(따로 집계)
+    derived = {**OUT, "ungrounded": ["19척"]}
+    r = judge([{"type": "number", "expect": 27}], derived)
+    assert r["ok"] and r["grounded"] is False

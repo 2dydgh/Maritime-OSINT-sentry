@@ -1,6 +1,6 @@
 """평가 판정 — 결정적 규칙(LLM 심판 없음). 질문마다 확인 항목 목록, 모두 맞아야 성공.
 
-공통: 근거 없는 MMSI 가 하나라도 있으면 실패(분석 에이전트만 — 기존 어시스턴트는 근거 정보가 없어 건너뜀).
+공통: 근거 없는 MMSI 가 하나라도 있으면 실패(그 밖의 근거 없는 값 — 모델이 센 수 등 — 은 grounded=False 로 따로 집계)(분석 에이전트만 — 기존 어시스턴트는 근거 정보가 없어 건너뜀).
 기존 어시스턴트는 단계·카드 정보가 없어 tools·card 항목을 건너뛰고(skipped 에 기록) 글·액션으로만 본다.
 """
 import re
@@ -52,5 +52,6 @@ def judge(checks: list[dict], out: dict) -> dict:
             skipped.append(c["type"])
         else:
             res[c["type"]] = res.get(c["type"], True) and r
-    grounded = not out.get("ungrounded")
-    return {"ok": grounded and all(res.values()), "checks": res, "grounded": grounded, "skipped": skipped}
+    ungr = out.get("ungrounded") or []
+    mmsi_ok = not any(re.fullmatch(r"\d{9}", u) for u in ungr)   # 성공 조건은 MMSI 만(설계), 나머지 근거 없는 값은 grounded 로 따로
+    return {"ok": mmsi_ok and all(res.values()), "checks": res, "grounded": not ungr, "mmsi_ok": mmsi_ok, "skipped": skipped}
