@@ -20,11 +20,33 @@ def _near_port(lat, lon, ports, km) -> bool:
     return any(haversine_km(lat, lon, p[0], p[1]) < km for p in ports)
 
 
-def gaps(tracks: dict[str, list[Point]], min_gap_min: float = 30) -> list[dict]:
+OUTAGE_S = 600       # 해역 전체에 이만큼 기록이 없으면 수집 중단으로 본다(배마다 보통 2분 간격, 수백 척)
+OUTAGE_MIN_SHIPS = 5  # 그 직전 한 시간에 이만큼 넘는 배가 기록하던 해역에서만
+
+
+def feed_outages(tracks: dict[str, list[Point]], min_s: float = OUTAGE_S, min_ships: int = OUTAGE_MIN_SHIPS) -> list[tuple[float, float]]:
+    """해역의 어떤 배도 기록이 없는 구간 — 수집(수신) 중단. 직전 한 시간에 min_ships 척 넘게 기록하던 해역에서만 판단한다
+    (한산한 해역의 침묵은 중단이 아니다)."""
+    pts = sorted((p[0], m) for m, ps in tracks.items() for p in ps)
+    out = []
+    for i, ((a, _), (b, _)) in enumerate(zip(pts, pts[1:])):
+        if b - a < min_s:
+            continue
+        before = {m for t, m in pts[max(0, i - 5000):i + 1] if t >= a - 3600}
+        if len(before) >= min_ships:
+            out.append((a, b))
+    return out
+
+
+def gaps(tracks: dict[str, list[Point]], min_gap_min: float = 30,
+         outages: list[tuple[float, float]] | None = None) -> list[dict]:
+    """AIS 끊김. outages(수집 중단 구간)와 겹치는 끊김은 뺀다 — 배가 끈 게 아니라 기록이 없던 것"""
     out = []
     for mmsi, pts in tracks.items():
         for (t0, la0, lo0, _), (t1, la1, lo1, _) in zip(pts, pts[1:]):
             if t1 - t0 < min_gap_min * 60:
+                continue
+            if outages and any(a < t1 and b > t0 for a, b in outages):
                 continue
             km = haversine_km(la0, lo0, la1, lo1)
             kn = km / 1.852 / ((t1 - t0) / 3600)

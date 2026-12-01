@@ -91,12 +91,12 @@ async def _ensure_records(found: bool, start: datetime, end: datetime):
 def _group(rows) -> dict[str, list[Point]]:
     out: dict[str, list[Point]] = {}
     for r in rows:
-        out.setdefault(r["object_id"], []).append((r["t"], r["lat"], r["lon"], float(r["v"] or 0)))
+        out.setdefault(r["object_id"], []).append((float(r["t"]), float(r["lat"]), float(r["lon"]), float(r["v"] or 0)))
     return out
 
 
 _SQL_AREA = """
-SELECT object_id, extract(epoch FROM record_time) t, ST_Y(geom) lat, ST_X(geom) lon, velocity v
+SELECT object_id, extract(epoch FROM record_time) t, ST_Y(geom) lat, ST_X(geom) lon, velocity v, ship_type
 FROM trajectories
 WHERE object_type = 'ship' AND geom && ST_MakeEnvelope($1, $2, $3, $4, 4326)
   AND record_time >= $5 AND record_time < $6 {types}
@@ -104,7 +104,9 @@ ORDER BY object_id, record_time
 """
 
 
-async def fetch_tracks(area: Area, start: datetime, end: datetime, types: list[str] | None = None) -> dict[str, list[Point]]:
+async def fetch_tracks_typed(area: Area, start: datetime, end: datetime,
+                             types: list[str] | None = None) -> tuple[dict[str, list[Point]], dict[str, str]]:
+    """(MMSI → 항적, MMSI → 선종)"""
     check_range(area, start, end)
     await _check_history(start, end)
     s, w, n, e = area
@@ -112,9 +114,14 @@ async def fetch_tracks(area: Area, start: datetime, end: datetime, types: list[s
     sql = _SQL_AREA.format(types="AND ship_type = ANY($7)" if types else "")
     if types:
         args.append(types)
-    out = _group(await _fetch(sql, *args))
+    rows = await _fetch(sql, *args)
+    out = _group(rows)
     await _ensure_records(bool(out), start, end)
-    return out
+    return out, {r["object_id"]: r["ship_type"] for r in rows}
+
+
+async def fetch_tracks(area: Area, start: datetime, end: datetime, types: list[str] | None = None) -> dict[str, list[Point]]:
+    return (await fetch_tracks_typed(area, start, end, types))[0]
 
 
 async def fetch_track(mmsi: str, start: datetime, end: datetime) -> list[Point]:

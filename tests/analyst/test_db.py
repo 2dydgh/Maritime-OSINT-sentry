@@ -83,3 +83,10 @@ async def test_empty_period_inside_bounds_is_reported_as_no_records(monkeypatch)
         await db.fetch_tracks(BUSAN, T0, T0 + timedelta(hours=1))
     with pytest.raises(db.OutOfHistory, match="기록이 없습니다"):
         await db.fetch_track("440123456", T0, T0 + timedelta(hours=1))
+
+
+def test_rows_become_float_points():
+    # PostgreSQL 14+ 의 extract(epoch …) 는 numeric(Decimal) — 분석 함수의 나눗셈·int() 에서 죽었다(실DB 스모크에서 발견)
+    from decimal import Decimal
+    [(t, lat, lon, kn)] = db._group([{"object_id": "1", "t": Decimal("1781568000.5"), "lat": 35.0, "lon": 129.0, "v": Decimal("3.2")}])["1"]
+    assert all(type(x) is float for x in (t, lat, lon, kn))

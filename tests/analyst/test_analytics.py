@@ -70,3 +70,24 @@ def test_track_summary_downsamples_to_200():
     s = track_summary(pts)
     assert s["n"] == 601 and len(s["points"]) <= 200 and s["points"][-1] == pts[-1]
     assert s["median_interval_s"] == 60 and s["max_kn"] == 10 and 175 < s["dist_km"] < 185 and s["gaps"] == 0
+
+
+def test_gap_during_feed_outage_is_not_a_dark_event():
+    # 수집이 통째로 끊긴 시간(해역의 어떤 배도 기록 없음)에 걸친 끊김은 그 배가 AIS 를 끈 게 아니다(실DB: 06-13 하루 비어 2,414건이 부풀었다)
+    from backend.analyst.analytics import feed_outages
+    busy = {f"S{i}": line(0, 600, 35.0 + i * 0.01, 129.0, kn=5, step_s=120) for i in range(5)}
+    for k in busy:   # 200–300분 사이 모두 비움(수집 중단)
+        busy[k] = [p for p in busy[k] if not 200 * 60 < p[0] < 300 * 60]
+    dark = [(0, 35.5, 129.5, 8), (310 * 60, 35.6, 129.5, 8)]                   # 수집 중단에 걸친 끊김
+    real = [(320 * 60, 35.5, 129.6, 8), (400 * 60, 35.6, 129.6, 8)]            # 수집이 살아 있을 때의 끊김
+    tracks = {**busy, "X": dark, "Y": real}
+    out = feed_outages(tracks)
+    assert len(out) == 1 and out[0][0] <= 200 * 60 + 120 and out[0][1] >= 300 * 60 - 120
+    assert [g["mmsi"] for g in gaps(tracks, outages=out)] == ["Y"]
+
+
+def test_sparse_area_silence_is_not_an_outage():
+    # 배가 몇 척 없는 해역에선 '아무도 기록 없음'이 수집 중단이 아니라 그냥 한산한 것 — 끊김을 지우면 안 된다
+    from backend.analyst.analytics import feed_outages
+    one = {"A": [(0, 35.0, 129.0, 10), (3600, 35.5, 129.0, 10)]}
+    assert feed_outages(one) == [] and len(gaps(one, outages=feed_outages(one))) == 1
