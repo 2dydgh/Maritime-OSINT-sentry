@@ -21,20 +21,35 @@ def _near_port(lat, lon, ports, km) -> bool:
 
 
 OUTAGE_S = 600       # 해역 전체에 이만큼 기록이 없으면 수집 중단으로 본다(배마다 보통 2분 간격, 수백 척)
-OUTAGE_MIN_SHIPS = 5  # 그 직전 한 시간에 이만큼 넘는 배가 기록하던 해역에서만
+OUTAGE_MIN_SHIPS = 5  # 평소 칸마다 이만큼 넘는 배가 기록하는 해역에서만 판단
+OUTAGE_FRAC = 0.2     # 칸의 기록 배 수가 평소의 20% 미만이면 수집 중단으로
 
 
-def feed_outages(tracks: dict[str, list[Point]], min_s: float = OUTAGE_S, min_ships: int = OUTAGE_MIN_SHIPS) -> list[tuple[float, float]]:
-    """해역의 어떤 배도 기록이 없는 구간 — 수집(수신) 중단. 직전 한 시간에 min_ships 척 넘게 기록하던 해역에서만 판단한다
-    (한산한 해역의 침묵은 중단이 아니다)."""
-    pts = sorted((p[0], m) for m, ps in tracks.items() for p in ps)
-    out = []
-    for i, ((a, _), (b, _)) in enumerate(zip(pts, pts[1:])):
-        if b - a < min_s:
-            continue
-        before = {m for t, m in pts[max(0, i - 5000):i + 1] if t >= a - 3600}
-        if len(before) >= min_ships:
-            out.append((a, b))
+def feed_outages(tracks: dict[str, list[Point]], min_s: float = OUTAGE_S, min_ships: int = OUTAGE_MIN_SHIPS,
+                 frac: float = OUTAGE_FRAC) -> list[tuple[float, float]]:
+    """수집(수신) 중단 구간 — 10분 칸마다 기록한 배 수가 평소(기록 있는 칸의 중앙값)의 frac 미만인 칸이 이어진 구간.
+    '아무도 없음'만 보면 몇 척만 잡히는 부분 중단(06-17 실데이터)을 놓친다. 평소가 min_ships 척 미만인 한산한 해역은 판단하지 않는다."""
+    pts = [p[0] for ps in tracks.values() for p in ps]
+    if not pts:
+        return []
+    active = defaultdict(set)
+    for m, ps in tracks.items():
+        for p in ps:
+            active[int(p[0] // BIN_S)].add(m)
+    lo, hi = int(min(pts) // BIN_S), int(max(pts) // BIN_S)
+    counts = {k: len(active.get(k, ())) for k in range(lo, hi + 1)}
+    base = statistics.median([c for c in counts.values() if c]) if any(counts.values()) else 0
+    if base < min_ships:
+        return []
+    out, start = [], None
+    for k in range(lo, hi + 2):
+        low = k <= hi and counts[k] < frac * base
+        if low and start is None:
+            start = k
+        elif not low and start is not None:
+            if (k - start) * BIN_S >= min_s:
+                out.append((start * BIN_S, k * BIN_S))
+            start = None
     return out
 
 

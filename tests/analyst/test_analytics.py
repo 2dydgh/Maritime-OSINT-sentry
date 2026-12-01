@@ -82,7 +82,7 @@ def test_gap_during_feed_outage_is_not_a_dark_event():
     real = [(320 * 60, 35.5, 129.6, 8), (400 * 60, 35.6, 129.6, 8)]            # 수집이 살아 있을 때의 끊김
     tracks = {**busy, "X": dark, "Y": real}
     out = feed_outages(tracks)
-    assert len(out) == 1 and out[0][0] <= 200 * 60 + 120 and out[0][1] >= 300 * 60 - 120
+    assert len(out) == 1 and out[0][0] <= 210 * 60 and out[0][1] >= 290 * 60   # 10분 칸 정밀도
     assert [g["mmsi"] for g in gaps(tracks, outages=out)] == ["Y"]
 
 
@@ -91,3 +91,16 @@ def test_sparse_area_silence_is_not_an_outage():
     from backend.analyst.analytics import feed_outages
     one = {"A": [(0, 35.0, 129.0, 10), (3600, 35.5, 129.0, 10)]}
     assert feed_outages(one) == [] and len(gaps(one, outages=feed_outages(one))) == 1
+
+
+def test_partial_outage_where_few_ships_still_report_is_an_outage():
+    # 표본 검토에서 발견: 06-17 은 수집 중단 시간에도 몇 척은 기록돼 '아무도 없음' 조건이 안 걸렸다 → 그 시간에 걸친 긴 끊김이 다크로 잡힘
+    from backend.analyst.analytics import feed_outages
+    busy = {f"S{i}": line(0, 600, 35.0 + i * 0.001, 129.0, kn=5, step_s=120) for i in range(50)}
+    for i, k in enumerate(busy):
+        if i >= 2:   # 200–300분에는 50척 중 2척만 기록
+            busy[k] = [p for p in busy[k] if not 200 * 60 < p[0] < 300 * 60]
+    x = [(0, 35.5, 129.5, 8), (310 * 60, 35.6, 129.5, 8)]
+    out = feed_outages({**busy, "X": x})
+    assert len(out) == 1 and out[0][0] <= 210 * 60 and out[0][1] >= 290 * 60
+    assert [g["mmsi"] for g in gaps({**busy, "X": x}, outages=out) if g["mmsi"] == "X"] == []
