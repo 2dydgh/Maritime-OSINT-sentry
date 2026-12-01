@@ -41,7 +41,7 @@ def size_plausible(ship_type: str, length_m: float, beam_m: float) -> tuple[bool
     return True, ""
 
 
-def _km(a_lat, a_lon, b_lat, b_lon) -> float:
+def haversine_km(a_lat, a_lon, b_lat, b_lon) -> float:
     p1, p2 = math.radians(a_lat), math.radians(b_lat)
     h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b_lon - a_lon) / 2) ** 2
     return 2 * 6371.0 * math.asin(math.sqrt(h))
@@ -50,7 +50,7 @@ def _km(a_lat, a_lon, b_lat, b_lon) -> float:
 def impossible_moves(points: list[Point], max_kn: float = 50) -> list[dict]:
     out = []
     for (t0, la0, lo0, _), (t1, la1, lo1, _) in zip(points, points[1:]):
-        km = _km(la0, lo0, la1, lo1)
+        km = haversine_km(la0, lo0, la1, lo1)
         kn = km / 1.852 / max((t1 - t0) / 3600, 1e-6)
         if kn > max_kn and km > 1.0:   # 1 km 안의 튐은 GPS 잡음으로 본다
             out.append({"t0": t0, "t1": t1, "dist_km": round(km, 2), "required_kn": round(kn, 1)})

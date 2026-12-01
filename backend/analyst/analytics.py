@@ -1,0 +1,130 @@
+"""행동 분석 — AIS 항적에서 끊김·조우·배회·항적 요약. DB 와 LLM 없는 순수 함수(입력: MMSI → 시간순 Point 목록).
+
+기준은 Global Fishing Watch(GFW) 정의를 따른다 — 조우: 500 m 안 · 2 시간 이상 · 2 노트 미만 · 항구 10 km 밖, 같은 쌍이 4 시간 안에
+다시 만나면 하나로. 배회: 한 배가 2 노트 미만으로 오래 머묾. 둘 다 '검토가 필요한 지표'이지 불법 환적 판정이 아니다(GFW 도 같은 입장).
+"""
+import math
+import statistics
+from collections import defaultdict
+
+from .identity import haversine_km
+from .types import Point
+
+BIN_S = 600          # 조우 판정 시간 칸 10분 — 칸마다 배별 대표 위치(중앙값)
+MAX_SAMPLES = 200    # 항적 요약 점 수 상한
+IMPLAUSIBLE_KN = 50  # 끊긴 사이 필요 속력이 이보다 크면 '물리적으로 불가능' 표시
+LOITER_BREAK_S = 3600  # 배회 구간 안에서 이보다 긴 기록 공백이면 끊는다(모르는 시간은 머문 것으로 안 셈)
+
+
+def _near_port(lat, lon, ports, km) -> bool:
+    return any(haversine_km(lat, lon, p[0], p[1]) < km for p in ports)
+
+
+def gaps(tracks: dict[str, list[Point]], min_gap_min: float = 30) -> list[dict]:
+    out = []
+    for mmsi, pts in tracks.items():
+        for (t0, la0, lo0, _), (t1, la1, lo1, _) in zip(pts, pts[1:]):
+            if t1 - t0 < min_gap_min * 60:
+                continue
+            km = haversine_km(la0, lo0, la1, lo1)
+            kn = km / 1.852 / ((t1 - t0) / 3600)
+            out.append({"mmsi": mmsi, "lost_t": t0, "back_t": t1, "gap_min": round((t1 - t0) / 60),
+                        "lost_lat": la0, "lost_lon": lo0, "back_lat": la1, "back_lon": lo1,
+                        "dist_km": round(km, 2), "required_kn": round(kn, 1), "implausible": kn > IMPLAUSIBLE_KN and km > 1.0})
+    return sorted(out, key=lambda g: g["lost_t"])
+
+
+def _bins(pts: list[Point]) -> dict[int, tuple]:
+    """칸 번호 → (대표 위도, 경도, 속력, 칸 안 첫 시각, 마지막 시각)"""
+    by = defaultdict(list)
+    for p in pts:
+        by[int(p[0] // BIN_S)].append(p)
+    return {k: (statistics.median(p[1] for p in v), statistics.median(p[2] for p in v), statistics.median(p[3] for p in v),
+                v[0][0], v[-1][0]) for k, v in by.items()}
+
+
+def encounters(tracks: dict[str, list[Point]], ports: list[tuple[float, float]], max_dist_m: float = 500,
+               min_hours: float = 2, max_kn: float = 2, port_km: float = 10, merge_hours: float = 4) -> list[dict]:
+    bins = {m: _bins(p) for m, p in tracks.items()}
+    slow = defaultdict(list)   # 칸 → [(mmsi, 대표)]  — 느리고 항구 밖인 배만
+    for m, bs in bins.items():
+        for k, b in bs.items():
+            if b[2] < max_kn and not _near_port(b[0], b[1], ports, port_km):
+                slow[k].append((m, b))
+    active = defaultdict(dict)   # (a, b) → 칸 → 거리 m
+    dlat = max_dist_m / 111_320
+    for k, vs in slow.items():
+        vs.sort(key=lambda x: x[1][0])
+        for i, (ma, ba) in enumerate(vs):   # ponytail: 위도로 정렬한 창 안 쌍 비교 — 범위 제한(100 km·7일) 안에서만 쓴다
+            for mb, bb in vs[i + 1:]:
+                if bb[0] - ba[0] > dlat:
+                    break
+                d = haversine_km(ba[0], ba[1], bb[0], bb[1]) * 1000
+                if d <= max_dist_m:
+                    active[tuple(sorted((ma, mb)))][k] = d
+    out = []
+    for (a, b), ks in active.items():
+        runs, cur = [], []
+        for k in sorted(ks):
+            if cur and k != cur[-1] + 1:
+                runs.append(cur)
+                cur = []
+            cur.append(k)
+        runs.append(cur)
+        spans = []
+        for r in runs:
+            start = max(bins[a][r[0]][3], bins[b][r[0]][3])
+            end = min(bins[a][r[-1]][4], bins[b][r[-1]][4])
+            if end - start >= min_hours * 3600:
+                spans.append([start, end, r])
+        merged = []
+        for s in spans:
+            if merged and s[0] - merged[-1][1] <= merge_hours * 3600:
+                merged[-1][1], merged[-1][2] = s[1], merged[-1][2] + s[2]
+            else:
+                merged.append(s)
+        for start, end, r in merged:
+            out.append({"a": a, "b": b, "start_t": start, "end_t": end, "hours": round((end - start) / 3600, 2),
+                        "lat": statistics.median(bins[a][k][0] for k in r), "lon": statistics.median(bins[a][k][1] for k in r),
+                        "median_dist_m": round(statistics.median(ks[k] for k in r))})
+    return sorted(out, key=lambda e: e["start_t"])
+
+
+def loitering(tracks: dict[str, list[Point]], ports: list[tuple[float, float]], max_kn: float = 2,
+              min_hours: float = 2, port_km: float = 10) -> list[dict]:
+    out = []
+    for mmsi, pts in tracks.items():
+        run: list[Point] = []
+
+        def flush():
+            if run and run[-1][0] - run[0][0] >= min_hours * 3600:
+                out.append({"mmsi": mmsi, "start_t": run[0][0], "end_t": run[-1][0],
+                            "hours": round((run[-1][0] - run[0][0]) / 3600, 2),
+                            "lat": statistics.median(p[1] for p in run), "lon": statistics.median(p[2] for p in run)})
+
+        for p in pts:
+            ok = p[3] < max_kn and not _near_port(p[1], p[2], ports, port_km)
+            if ok and run and p[0] - run[-1][0] > LOITER_BREAK_S:
+                flush()
+                run = []
+            if ok:
+                run.append(p)
+            else:
+                flush()
+                run = []
+        flush()
+    return sorted(out, key=lambda e: e["start_t"])
+
+
+def track_summary(points: list[Point], min_gap_min: float = 30) -> dict:
+    if not points:
+        return {"n": 0, "points": []}
+    dt = [b[0] - a[0] for a, b in zip(points, points[1:])]
+    step = math.ceil(len(points) / MAX_SAMPLES)
+    sample = points[::step]
+    if sample[-1] != points[-1]:
+        sample = sample[:-1] + [points[-1]] if len(sample) >= MAX_SAMPLES else sample + [points[-1]]
+    return {"n": len(points), "start_t": points[0][0], "end_t": points[-1][0],
+            "dist_km": round(sum(haversine_km(a[1], a[2], b[1], b[2]) for a, b in zip(points, points[1:])), 2),
+            "max_kn": max(p[3] for p in points), "gaps": sum(d >= min_gap_min * 60 for d in dt),
+            "median_interval_s": statistics.median(dt) if dt else None, "points": sample}
