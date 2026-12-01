@@ -56,3 +56,12 @@ def test_any_of_and_tool_count():
     split = {**OUT, "text": "조우 1건", "steps": [{"tool": "find_encounters", "ok": False}] + [{"tool": "find_encounters", "ok": True}] * 3}
     chk = [{"type": "any", "of": [{"type": "markers", "expect": ["7일"]}, {"type": "tool_count", "tool": "find_encounters", "min": 2}]}]
     assert judge(chk, split)["ok"] and not judge(chk, {**OUT, "text": "조우 1건"})["ok"]
+
+
+def test_literal_expectations_come_from_questions_not_truth_cache():
+    # 표현 목록을 넓혔는데 캐시(truth.json)의 옛 목록으로 판정하던 것
+    from eval.analyst.run import _checks
+    q = {"checks": [{"type": "markers", "expect": ["새 표현"]}, {"type": "number", "expect": {"tool": "x", "args": {}, "path": "total"}},
+                    {"type": "entities", "expect": ["$v"]}]}
+    got = _checks(q, [["옛 표현"], 27, ["440111111"]])
+    assert [c["expect"] for c in got] == [["새 표현"], 27, ["440111111"]]

@@ -74,7 +74,7 @@ async def run(config: str, repeat: int, only: set[str] | None):
             if (q["id"], rep) in done or (only and q["id"] not in only):
                 continue
             e = expected[q["id"]]
-            checks = [{**c, "expect": x} for c, x in zip(q["checks"], e["expect"])]
+            checks = _checks(q, e["expect"])
             try:
                 r = await ask(config, e["q"], vessels, gps)
             except Exception as ex:   # 한 질문의 실패가 평가 전체를 멈추지 않게
@@ -82,10 +82,37 @@ async def run(config: str, repeat: int, only: set[str] | None):
             j = judge(checks, r)
             row = {"id": q["id"], "cat": q["cat"], "common": q.get("common", False), "rep": rep, "config": config, **j,
                    "text": r.get("text", "")[:3000], "steps": r.get("steps"), "ungrounded": r.get("ungrounded"),
-                   "stats": r.get("stats"), "cards": r.get("cards"), "error": r.get("error", False)}
+                   "stats": r.get("stats"), "cards": r.get("cards"), "actions": r.get("actions"), "error": r.get("error", False)}
             with out.open("a") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(config, rep, q["id"], "OK " if j["ok"] else "FAIL", j["checks"], r.get("stats", {}).get("ms"), flush=True)
+
+
+def _checks(q: dict, cached: list) -> list[dict]:
+    """도구로 만든 정답·변수는 캐시에서, 글자 그대로의 기대값(표현 목록 등)은 질문 파일에서 — 표현을 고치면 바로 반영"""
+    out = []
+    for c, x in zip(q["checks"], cached):
+        e = c.get("expect")
+        literal = e is not None and not isinstance(e, dict) and not (isinstance(e, list) and any(str(v).startswith("$") for v in e))
+        out.append({**c, "expect": e if literal else x})
+    return out
+
+
+def rejudge(src: str, dst: str):
+    """저장된 답을 지금 판정으로 다시 매긴다(에이전트를 다시 돌리지 않음) — 판정 변경의 효과를 따로 보이려고"""
+    spec = json.loads(open(QFILE).read())
+    expected = json.loads((truth.VAR / "truth.json").read_text())
+    qs = {q["id"]: q for q in spec["questions"]}
+    rows = []
+    for r in map(json.loads, open(src).read().splitlines()):
+        q, e = qs[r["id"]], expected[r["id"]]
+        checks = _checks(q, e["expect"])
+        keys = ("text",) if r["config"] == "legacy" else ("text", "steps", "ungrounded", "cards")
+        out = {k: r[k] for k in keys if r.get(k) is not None}
+        # 예전 줄엔 actions 가 없다 — 그때의 action 판정을 그대로 쓴다
+        out["actions"] = r.get("actions") or ([{"action": "fly_to"}] if r["checks"].get("action") else [])
+        rows.append({**r, **judge(checks, out)})
+    open(dst, "w").write("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
 
 
 def _pct(xs, p):
@@ -93,9 +120,10 @@ def _pct(xs, p):
     return xs[min(len(xs) - 1, int(round(p * (len(xs) - 1))))] if xs else None
 
 
-def report() -> str:
-    rows = {c: [json.loads(x) for x in (truth.VAR / f"{c}.jsonl").read_text().splitlines()]
-            for c in ("27b", "9b", "legacy") if (truth.VAR / f"{c}.jsonl").exists()}
+def report(d=None) -> str:
+    d = d or truth.VAR
+    rows = {c: [json.loads(x) for x in (d / f"{c}.jsonl").read_text().splitlines()]
+            for c in ("27b", "9b", "legacy") if (d / f"{c}.jsonl").exists()}
     lines = ["| 설정 | 묶음 | 실행 | 성공률 | 근거 없는 MMSI / 근거 없는 값이 있는 답 | 잘못된 도구 호출(평균) | 도구 호출(평균) | 시간 중앙값 / 95% |",
              "|---|---|---|---|---|---|---|---|"]
     for c, rs in rows.items():
@@ -127,8 +155,13 @@ if __name__ == "__main__":
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--only", default="")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--dir", default="")
+    ap.add_argument("--rejudge", nargs=2, metavar=("SRC", "DST"))
     a = ap.parse_args()
-    if a.report:
-        print(report())
+    if a.rejudge:
+        rejudge(*a.rejudge)
+    elif a.report:
+        from pathlib import Path
+        print(report(Path(a.dir) if a.dir else None))
     else:
         asyncio.run(run(a.config, a.repeat, set(filter(None, a.only.split(",")))))
