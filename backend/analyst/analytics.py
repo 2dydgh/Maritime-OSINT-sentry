@@ -13,6 +13,7 @@ from .types import Point
 BIN_S = 600          # 조우 판정 시간 칸 10분 — 칸마다 배별 대표 위치(중앙값)
 BRIDGE_BINS = 2      # 조우 구간 안에서 이어 붙일 빈 칸 수(20분)
 MAX_SAMPLES = 200    # 항적 요약 점 수 상한
+MIN_MOVE_KM = 0.5    # 끊긴 사이 이보다 덜 움직였으면 '서 있던 배의 수신 공백' — 끊김 사건에서 뺀다(부산 앞 06-15–18 의 83%)
 IMPLAUSIBLE_KN = 50  # 끊긴 사이 필요 속력이 이보다 크면 '물리적으로 불가능' 표시
 LOITER_BREAK_S = 3600  # 배회 구간 안에서 이보다 긴 기록 공백이면 끊는다(모르는 시간은 머문 것으로 안 셈)
 
@@ -55,8 +56,9 @@ def feed_outages(tracks: dict[str, list[Point]], min_s: float = OUTAGE_S, min_sh
 
 
 def gaps(tracks: dict[str, list[Point]], min_gap_min: float = 30,
-         outages: list[tuple[float, float]] | None = None) -> list[dict]:
-    """AIS 끊김. outages(수집 중단 구간)와 겹치는 끊김은 뺀다 — 배가 끈 게 아니라 기록이 없던 것"""
+         outages: list[tuple[float, float]] | None = None, min_move_km: float = MIN_MOVE_KM) -> list[dict]:
+    """AIS 끊김. outages(수집 중단 구간)와 겹치는 끊김은 뺀다 — 배가 끈 게 아니라 기록이 없던 것.
+    끊긴 사이 min_move_km 보다 덜 움직인 것도 뺀다 — 정박 중 수신 공백(항구 안 차폐·드문 송신)"""
     out = []
     for mmsi, pts in tracks.items():
         for (t0, la0, lo0, _), (t1, la1, lo1, _) in zip(pts, pts[1:]):
@@ -65,6 +67,8 @@ def gaps(tracks: dict[str, list[Point]], min_gap_min: float = 30,
             if outages and any(a < t1 and b > t0 for a, b in outages):
                 continue
             km = haversine_km(la0, lo0, la1, lo1)
+            if km < min_move_km:
+                continue
             kn = km / 1.852 / ((t1 - t0) / 3600)
             out.append({"mmsi": mmsi, "lost_t": t0, "back_t": t1, "gap_min": round((t1 - t0) / 60),
                         "lost_lat": la0, "lost_lon": lo0, "back_lat": la1, "back_lon": lo1,

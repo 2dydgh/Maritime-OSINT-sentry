@@ -217,7 +217,7 @@ async def _track_history(ctx, mmsi, start, end):
     return {"mmsi": str(mmsi), **s}
 
 
-@tool("find_ais_gaps", "해역·기간 안에서 AIS 가 끊긴 사건(이력 DB). 끊긴 사이 이동에 필요한 속력이 물리적으로 불가능하면 implausible",
+@tool("find_ais_gaps", "해역·기간 안에서 AIS 가 끊긴 사건(이력 DB). 끊긴 사이 0.5 km 이상 움직인 것만(서 있던 배의 수신 공백은 stationary_gaps 로 따로 셈). 끊긴 사이 필요한 속력이 물리적으로 불가능하면 implausible",
       {"area": _AREA, "start": _START, "end": _END, "min_gap_min": {"type": "number", "description": "기본 30"},
        "types": {"type": "array", "description": "선종 목록(없으면 전부)"}}, ["area", "start", "end"])
 async def _find_ais_gaps(ctx, area, start, end, min_gap_min=30, types=None):
@@ -226,11 +226,13 @@ async def _find_ais_gaps(ctx, area, start, end, min_gap_min=30, types=None):
     outages = await asyncio.to_thread(analytics.feed_outages, tr)
     if types:
         tr = {m: p for m, p in tr.items() if kind.get(m) in types}
-    evs = await asyncio.to_thread(analytics.gaps, tr, min_gap_min, outages)
+    allg = await asyncio.to_thread(analytics.gaps, tr, min_gap_min, outages, 0)
+    evs = [g for g in allg if g["dist_km"] >= analytics.MIN_MOVE_KM]
     for g in evs:
         g["ship_type"] = kind.get(g["mmsi"])
     r = _events(evs, key=lambda g: (g["implausible"], g["dist_km"]), times=("lost_t", "back_t"))   # 끊긴 사이 많이 움직인 것부터
     r["feed_outages"] = [[_iso(a), _iso(b)] for a, b in outages][:20]
+    r["stationary_gaps"] = len(allg) - len(evs)   # 끊긴 사이 0.5 km 미만 이동 — 정박 중 수신 공백, 끊김 사건 아님
     return r
 
 

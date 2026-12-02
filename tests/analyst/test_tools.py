@@ -119,3 +119,15 @@ async def test_show_on_map_emits_fly_to():
 async def test_check_identity_checks_mmsi_format_even_when_not_live():
     r = await call(ctx(), "check_identity", {"mmsi": 123456789})
     assert r["ok"] and [f["code"] for f in r["data"]["flags"]] == ["mid"] and r["data"]["live"] is False
+
+
+@pytest.mark.asyncio
+async def test_gaps_tool_counts_stationary_gaps_separately(monkeypatch):
+    tr = {"S": [(0, 35.1, 129.04, 0), (3600, 35.1, 129.04, 0)],             # 서 있던 배
+          "M": [(0, 35.0, 129.3, 8), (3600, 35.1, 129.3, 8)]}               # 11 km 이동
+    async def fetch(*a, **k):
+        return tr, {"S": "cargo", "M": "cargo"}
+    monkeypatch.setattr(db, "fetch_tracks_typed", fetch)
+    r = await call(ctx(), "find_ais_gaps", {"area": BUSAN, "start": "2026-06-16T00:00Z", "end": "2026-06-16T06:00Z"})
+    assert r["ok"] and r["data"]["total"] == 1 and r["data"]["stationary_gaps"] == 1
+    assert [e["mmsi"] for e in r["data"]["events"]] == ["M"]

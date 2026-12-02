@@ -104,3 +104,10 @@ def test_partial_outage_where_few_ships_still_report_is_an_outage():
     out = feed_outages({**busy, "X": x})
     assert len(out) == 1 and out[0][0] <= 210 * 60 and out[0][1] >= 290 * 60
     assert [g["mmsi"] for g in gaps({**busy, "X": x}, outages=out) if g["mmsi"] == "X"] == []
+
+
+def test_gap_without_movement_is_not_a_dark_event():
+    # 표본 검토: 끊김 83% 가 항구에 서 있던 배(끊기기 전·후 같은 자리) — 신호 공백일 뿐 '끄고 다녀온' 게 아님
+    still = [(0, 35.1, 129.04, 0), (72 * 60, 35.1, 129.0401, 0)]           # 72분, 약 9 m
+    assert gaps({"S": still}) == []
+    assert len(gaps({"S": still}, min_move_km=0)) == 1
