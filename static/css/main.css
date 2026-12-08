@@ -4258,16 +4258,6 @@ body.dedicated-open #mapSearchWrap { display: none; }
     display: none;
 }
 
-@media (max-width: 900px) {
-    #mainContent {
-        grid-template-columns: 1fr;
-    }
-
-    #leftSidebar {
-        display: none;
-    }
-}
-
 /* ── Micro Animations ─────────────────────────────────── */
 @keyframes slideUp {
     from {
