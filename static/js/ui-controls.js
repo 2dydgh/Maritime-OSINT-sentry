@@ -1113,6 +1113,9 @@ function showShipInfo(entityOrMmsi) {
     var body = document.getElementById('shipInfoBody');
     if (!title || !body) return;
 
+    // 챗이 "이 배"를 알 수 있게, 패널에 띄운 실시간 선박만 기억 (chat.js 가 읽음)
+    window.shipInfoMmsi = null;
+
     // Entity 객체 또는 mmsi 문자열 둘 다 지원 (히스토리 모드 호환)
     var s;
     if (typeof entityOrMmsi === 'object' && entityOrMmsi !== null) {
@@ -1150,6 +1153,7 @@ function showShipInfo(entityOrMmsi) {
     }
 
     title.textContent = s.name || 'UNKNOWN';
+    window.shipInfoMmsi = s.mmsi;
 
     // Speed display
     var speed = (s.sog && Math.abs(parseFloat(s.sog) - 102.3) < 0.2) ? 'N/A' : (parseFloat(s.sog) || 0).toFixed(1);

@@ -121,6 +121,11 @@ var ChatUI = (function () {
                 };
             }
         }
+        // 글로브에서 선박 정보 패널이 열려 있을 때만 그 배를 전달 (닫으면 안 보냄 — 낡은 선택이 답에 끼지 않게)
+        if (window.LayoutManager && LayoutManager.getActivePanel() === 'ship' && window.shipInfoMmsi) {
+            var sel = window.shipDataMap && window.shipDataMap[window.shipInfoMmsi];
+            if (sel) context.selected_ship = { mmsi: sel.mmsi, name: sel.name || 'UNKNOWN', type: sel.type || 'unknown' };
+        }
         // 항로 화면 상태 (열려 있으면 출발/도착/크기를 LLM에 전달)
         if (window.RouteViewer && window.RouteViewer.getState) {
             var rs = window.RouteViewer.getState();
